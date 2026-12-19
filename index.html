@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the better move</title>
+<meta name="description" content="Chess puzzles made from your own chess.com games: every puzzle is a moment where you had a better move.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Better Move">
+<meta name="theme-color" content="#23180f">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#23180f;--card:#35261a;--line:#4d3826;--ink:#f6ead8;--mute:#c9b49a;--accent:#ff6b3d;--good:#8fd16a;--bad:#ff8a7a;--lt:#f0d9b5;--dk:#b58863}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:0 auto;padding:16px 16px 48px}
+h1,h2{font-family:Fredoka,Nunito,sans-serif;font-weight:600;line-height:1.1;margin:0 0 8px}
+h1{font-size:clamp(32px,9vw,46px)}
+h2{font-size:24px}
+p{margin:0 0 12px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:14px;min-height:48px;padding:10px 18px;background:var(--card);border:2px solid var(--line);font-weight:800}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--accent);border-color:var(--accent);color:#2a1305}
+.wide{width:100%;margin-top:10px}
+.link{background:none;border:0;color:var(--mute);text-decoration:underline;font-weight:700;padding:8px 0}
+a{color:var(--accent);font-weight:700}
+.intro{padding:12px 0 20px}
+.intro p{color:var(--mute);max-width:34em}
+.hero{display:flex;gap:6px;margin:4px 0 18px}
+.hero span{font-size:44px;line-height:1;color:var(--lt)}
+.players{display:grid;gap:12px;margin-bottom:24px}
+.player{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;padding:16px 18px;min-height:72px;border-radius:18px}
+.pname{font-family:Fredoka,sans-serif;font-size:24px;font-weight:600}
+.pstat{color:var(--mute);font-weight:700;font-size:15px;text-align:right}
+.pstat b{color:var(--accent);font-size:22px;display:block}
+.empty{color:var(--mute);background:var(--card);border-radius:18px;padding:18px}
+label{display:block;font-weight:800;margin-bottom:6px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input{flex:1 1 180px}
+input{min-height:48px;font-size:17px;border-radius:14px;border:2px solid var(--line);background:#1a110a;padding:8px 14px}
+.err{color:var(--bad);font-weight:700;min-height:1.5em;margin-top:6px}
+nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px}
+nav button{min-height:44px;padding:6px 14px}
+.count{color:var(--mute);font-weight:800}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0}
+.big div{background:var(--card);border-radius:16px;padding:12px;text-align:center}
+.big b{display:block;font-family:Fredoka,sans-serif;font-size:36px;line-height:1.1;color:var(--accent)}
+.big span{color:var(--mute);font-size:14px;font-weight:700}
+.prog{margin-top:14px}
+.bar{height:12px;border-radius:6px;background:#1a110a;overflow:hidden;margin-bottom:6px}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.prog p{color:var(--mute);font-weight:700}
+.ctx{color:var(--mute);font-weight:700;font-size:15px;margin:0 0 2px}
+.turn{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:-1px;margin-right:6px;border:2px solid var(--mute)}
+.turn.w{background:#fff}.turn.b{background:#111}
+#board{container-type:inline-size;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;margin:12px 0;box-shadow:0 0 0 6px #4a3220;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.sq{position:relative;border:0;border-radius:0;min-height:0;padding:0;background:var(--lt);display:grid;place-items:center;aspect-ratio:1}
+.sq.d{background:var(--dk)}
+.sq.last{box-shadow:inset 0 0 0 100vmax rgba(255,214,64,.38)}
+.sq.sel{box-shadow:inset 0 0 0 100vmax rgba(255,107,61,.55)}
+.sq.hint{box-shadow:inset 0 0 0 100vmax rgba(80,170,255,.55)}
+.sq.ok{box-shadow:inset 0 0 0 100vmax rgba(110,200,80,.6)}
+.sq.no{box-shadow:inset 0 0 0 100vmax rgba(255,80,60,.6)}
+.sq.t::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(40,20,5,.35)}
+.sq.t.x::after{width:86%;height:86%;background:none;border:5px solid rgba(40,20,5,.35)}
+.pc{font-size:10.5cqw;line-height:1;font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2","Apple Symbols",serif;position:relative;z-index:1;pointer-events:none}
+.pc.w{color:#fff;text-shadow:0 0 1px #000,0 0 1px #000,1px 1px 0 #000,-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000}
+.pc.b{color:#1b1209;text-shadow:0 0 1px #fff4}
+.lbl{position:absolute;font-size:2.4cqw;font-weight:800;line-height:1;opacity:.75;pointer-events:none}
+.lbl.r{top:3px;left:3px}.lbl.f{bottom:2px;right:3px}
+.sq.d .lbl{color:var(--lt)}.sq:not(.d) .lbl{color:var(--dk)}
+#say{min-height:3em;font-weight:700}
+#say.good{color:var(--good)}#say.bad{color:var(--bad)}
+.why{background:var(--card);border-radius:16px;padding:14px 16px;margin:8px 0}
+.why p:last-child{margin:0}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns button{flex:1 1 140px}
+.cheer{text-align:center;padding:24px 0}
+.cheer .big{margin:20px 0}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<main id="app"><p>Loading…</p></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+{
+const SF_URL='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
+const API='https://api.chess.com/pub/player/';
+const KEY='better-move-v1';
+const DEPTH=10;          // engine search depth per position
+const MAX_GAMES=8;       // games checked per tap of "Check my latest games"
+const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const GLYPH={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const app=$('#app');
+
+/* ---------- saved data (this phone only) ---------- */
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.players)S={players:{}};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const stats=p=>{const solved=p.puzzles.filter(z=>z.state==='solved').length;return{solved,todo:p.puzzles.length-solved}};
+
+/* ---------- chess engine (Stockfish, runs on the phone) ---------- */
+let worker=null,queue=Promise.resolve();
+function engine(){
+  if(!worker){
+    const blob=new Blob([`importScripts('${SF_URL}')`],{type:'text/javascript'});
+    worker=new Worker(URL.createObjectURL(blob));
+    worker.postMessage('uci');
+  }
+  return worker;
+}
+// Score is in centipawns for the side to move. Mates become +-10000.
+function evalFen(fen,depth,onlyMove){
+  const run=()=>new Promise(res=>{
+    const w=engine();let score=0,mate=null;
+    w.onmessage=e=>{
+      const l=String(e.data);
+      if(l.startsWith('info')&&l.includes(' score ')){
+        const m=l.match(/score (cp|mate) (-?\d+)/);
+        if(m){if(m[1]==='cp'){score=+m[2];mate=null}else{mate=+m[2];score=mate>0?10000-mate:-10000-mate}}
+      }else if(l.startsWith('bestmove')){res({score,mate,best:l.split(' ')[1]})}
+    };
+    w.postMessage('position fen '+fen);
+    w.postMessage('go depth '+depth+(onlyMove?' searchmoves '+onlyMove:''));
+  });
+  const p=queue.then(run);queue=p.catch(()=>{});return p;
+}
+const toMove=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});
+
+/* ---------- chess.com games ---------- */
+async function getJSON(url){
+  const r=await fetch(url);
+  if(r.status===404)throw new Error('notfound');
+  if(!r.ok)throw new Error('http '+r.status);
+  return r.json();
+}
+async function fetchGames(user){
+  const a=await getJSON(API+encodeURIComponent(user)+'/games/archives');
+  let games=[];
+  for(const url of a.archives.slice(-2)){games=games.concat((await getJSON(url)).games||[])}
+  return games
+    .filter(g=>g.rules==='chess'&&g.pgn&&[g.white.username,g.black.username].some(n=>n.toLowerCase()===user))
+    .sort((x,y)=>y.end_time-x.end_time);
+}
+
+// Finds the moments in one game where the player had a much better move.
+async function analyzeGame(g,user,prog){
+  const full=new Chess();
+  if(!full.load_pgn(g.pgn))return[];
+  const hist=full.history({verbose:true});
+  const me=g.white.username.toLowerCase()===user?'w':'b';
+  const opp=(me==='w'?g.black:g.white).username;
+  const b=new Chess(),fens=[b.fen()];
+  for(const m of hist){b.move(m.san);fens.push(b.fen())}
+  const cache={};
+  const ev=async k=>{
+    if(cache[k])return cache[k];
+    const c=new Chess(fens[k]);
+    let r;
+    if(c.in_checkmate())r={score:-10000,mate:0,best:null};
+    else if(c.game_over())r={score:0,mate:null,best:null};
+    else r=await evalFen(fens[k],DEPTH);
+    return cache[k]=r;
+  };
+  const out=[];
+  for(let k=0;k<hist.length;k++){
+    if(hist[k].color!==me)continue;
+    prog(k,hist.length);
+    const a=await ev(k),z=await ev(k+1);
+    const best=a.score,played=-z.score,loss=best-played;
+    const m=hist[k],uci=m.from+m.to+(m.promotion||'');
+    const blunder=loss>=200&&best>=-50&&played<=400;   // gave away 2+ pawns from an OK position
+    const missedMate=a.mate>0&&a.mate<=3&&played<9000;  // had a short checkmate and missed it
+    if(a.best&&a.best!==uci&&(blunder||missedMate)){
+      out.push({id:g.url+'#'+k,fen:fens[k],best:a.best,bestScore:best,mate:a.mate>0?a.mate:0,
+        played:m.san,playedUci:uci,reply:z.best,replyMate:z.mate>0?z.mate:0,
+        prev:k?[hist[k-1].from,hist[k-1].to]:null,me,opp,date:g.end_time,url:g.url,
+        moveNo:Math.floor(k/2)+1,state:'new',tries:0,last:0});
+    }
+  }
+  return out;
+}
+
+/* ---------- screens ---------- */
+let scanning=null; // {user,text,frac}
+
+function home(){
+  P=null;
+  const ps=Object.values(S.players);
+  app.innerHTML=`<section class="intro">
+    <div class="hero" aria-hidden="true">${['k','q','n'].map(t=>`<span>${GLYPH[t]}︎</span>`).join('')}</div>
+    <h1>Find the better move</h1>
+    <p>Puzzles made from your own chess.com games. Each one is a moment where you had something better. Can you find it this time?</p>
+  </section>
+  <section class="players">${ps.map(p=>{const s=stats(p);return`<button class="player" data-u="${esc(p.user)}">
+      <span class="pname">${esc(p.name)}</span><span class="pstat"><b>${s.todo}</b>to solve</span></button>`}).join('')
+    ||'<p class="empty">Add each player’s chess.com username to get started.</p>'}</section>
+  <form id="add"><label for="newuser">Add a player (chess.com username)</label>
+    <div class="row"><input id="newuser" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username">
+    <button class="primary" id="addbtn">Add</button></div><p class="err" id="adderr"></p></form>`;
+  app.querySelectorAll('.player').forEach(b=>b.onclick=()=>playerView(b.dataset.u));
+  $('#add').onsubmit=async e=>{
+    e.preventDefault();
+    const name=$('#newuser').value.trim(),u=name.toLowerCase(),err=$('#adderr');
+    if(!/^[a-z0-9_-]{2,30}$/.test(u)){err.textContent='That doesn’t look like a chess.com username.';return}
+    if(S.players[u]){err.textContent='Already added.';return}
+    err.textContent='Looking up '+name+'…';$('#addbtn').disabled=true;
+    try{
+      await getJSON(API+encodeURIComponent(u));
+      S.players[u]={user:u,name,puzzles:[],seen:[]};save();playerView(u);
+    }catch(x){
+      err.textContent=x.message==='notfound'?'No chess.com player with that name.':'Couldn’t reach chess.com. Check the internet and try again.';
+      $('#addbtn').disabled=false;
+    }
+  };
+}
+
+function playerView(u){
+  P=null;
+  const p=S.players[u];if(!p)return home();
+  const s=stats(p);
+  app.innerHTML=`<nav><button id="back">← Players</button></nav>
+  <h1>${esc(p.name)}</h1>
+  <div class="big"><div><b>${s.todo}</b><span>to solve</span></div><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div></div>
+  <button class="primary wide" id="go" ${s.todo?'':'disabled'}>${s.todo?'Start puzzles':'No puzzles yet'}</button>
+  <button class="wide" id="scan">Check my latest games</button>
+  <div class="prog" id="prog" hidden><div class="bar"><i></i></div><p></p></div>
+  <p class="ctx" style="margin-top:16px">Checking looks at up to ${MAX_GAMES} new games at a time with a chess engine on this phone. It takes a minute or two.</p>
+  <button class="link" id="rm">Remove ${esc(p.name)}</button>`;
+  $('#back').onclick=home;
+  $('#go').onclick=()=>nextPuzzle(p);
+  $('#scan').onclick=()=>scan(p);
+  let armed=false;
+  $('#rm').onclick=()=>{
+    if(!armed){armed=true;$('#rm').textContent='Tap again to remove '+p.name+' and their puzzles';return}
+    delete S.players[u];save();home();
+  };
+  showProgress(p);
+}
+
+function showProgress(p){
+  const box=$('#prog');if(!box)return;
+  if(scanning&&scanning.user===p.user){
+    box.hidden=false;$('#prog i').style.width=Math.round(scanning.frac*100)+'%';$('#prog p').textContent=scanning.text;
+    $('#scan').disabled=true;
+  }else if(p.note){box.hidden=false;$('#prog .bar').hidden=true;$('#prog p').textContent=p.note}
+}
+
+async function scan(p){
+  if(scanning)return;
+  delete p.note;
+  scanning={user:p.user,text:'Getting games from chess.com…',frac:0};
+  const upd=()=>{if(!P&&$('#prog'))showProgress(p)};
+  upd();
+  let found=0,done=0;
+  try{
+    const games=(await fetchGames(p.user)).filter(g=>!p.seen.includes(g.url)).slice(0,MAX_GAMES);
+    if(!games.length){p.note='No new games in the last two months. Play some more and check again!'}
+    for(let i=0;i<games.length;i++){
+      scanning.text=`Game ${i+1} of ${games.length}: starting the engine…`;upd();
+      const pz=await analyzeGame(games[i],p.user,(ply,n)=>{
+        scanning.frac=(i+ply/n)/games.length;
+        scanning.text=`Game ${i+1} of ${games.length} · move ${Math.floor(ply/2)+1} · ${found} puzzles found`;upd();
+      });
+      found+=pz.length;done++;
+      p.puzzles.push(...pz);p.seen.push(games[i].url);save();
+    }
+    if(games.length)p.note=`Checked ${done} game${done===1?'':'s'} and found ${found} new puzzle${found===1?'':'s'}.`;
+  }catch(x){
+    p.note=x.message==='notfound'?'chess.com doesn’t know this username.':'Something went wrong talking to chess.com. Try again in a bit.';
+  }
+  scanning=null;save();
+  if(!P&&$('#prog'))playerView(p.user);
+}
+
+/* ---------- puzzles ---------- */
+let P=null;
+
+function nextPuzzle(p){
+  const left=p.puzzles.filter(z=>z.state!=='solved');
+  if(!left.length)return allDone(p);
+  left.sort((a,b)=>(a.state==='new'?0:1)-(b.state==='new'?0:1)||a.last-b.last||b.date-a.date);
+  puzzleView(p,left[0],left.length);
+}
+
+function puzzleView(p,pz,left){
+  P={p,pz,c:new Chess(pz.fen),sel:null,done:false,busy:false,wrong:0,hint:0,marks:{}};
+  if(pz.prev)P.marks={[pz.prev[0]]:'last',[pz.prev[1]]:'last'};
+  const side=pz.me==='w'?'White':'Black';
+  const when=new Date(pz.date*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'});
+  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button><span class="count">${left} to go</span></nav>
+  <p class="ctx">vs ${esc(pz.opp)} · ${esc(when)} · move ${pz.moveNo}</p>
+  <h2><span class="turn ${pz.me}"></span>${pz.mate?(pz.mate===1?'Checkmate in one!':`Checkmate in ${pz.mate}!`):`You’re ${side}. Find a better move.`}</h2>
+  <div id="board" role="grid" aria-label="Chess board"></div>
+  <p id="say">${pz.mate?'Find the move that starts the checkmate.':'Tap a piece, then tap where it should go.'}</p>
+  <div id="why"></div>
+  <div class="btns" id="btns"><button id="hint">Hint</button><button id="show">Show answer</button></div>`;
+  $('#back').onclick=()=>playerView(p.user);
+  $('#board').onclick=e=>{const b=e.target.closest('.sq');if(b)tap(b.dataset.sq)};
+  $('#hint').onclick=hint;
+  $('#show').onclick=reveal;
+  draw();
+}
+
+function draw(){
+  const {c,pz,sel,marks}=P,flip=pz.me==='b',F='abcdefgh';
+  const moves=sel?c.moves({square:sel,verbose:true}):[];
+  let h='';
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){
+    const fi=flip?7-f:f,rank=flip?r+1:8-r,sq=F[fi]+rank,pc=c.get(sq),mv=moves.find(m=>m.to===sq);
+    const cls=['sq'];
+    if((fi+rank)%2===1)cls.push('d');
+    if(sq===sel)cls.push('sel');else if(marks[sq])cls.push(marks[sq]);
+    if(mv)cls.push('t',pc?'x':'');
+    const name=pc?`${sq}, ${pc.color==='w'?'white':'black'} ${NAMES[pc.type]}`:sq;
+    h+=`<button class="${cls.join(' ')}" data-sq="${sq}" aria-label="${name}">${pc?`<span class="pc ${pc.color}">${GLYPH[pc.type]}︎</span>`:''}${f===0?`<span class="lbl r">${rank}</span>`:''}${r===7?`<span class="lbl f">${F[fi]}</span>`:''}</button>`;
+  }
+  $('#board').innerHTML=h;
+}
+
+function say(t,cls){const e=$('#say');e.textContent=t;e.className=cls||''}
+
+function tap(sq){
+  if(!P||P.done||P.busy)return;
+  const {c}=P;
+  if(P.sel&&c.moves({square:P.sel,verbose:true}).some(m=>m.to===sq))return attempt(P.sel,sq);
+  const pc=c.get(sq);
+  P.sel=pc&&pc.color===c.turn()&&P.sel!==sq?sq:null;
+  draw();
+}
+
+async function attempt(from,to){
+  const cur=P,{c,pz}=cur;
+  const m=c.move({from,to,promotion:'q'});
+  const uci=from+to+(m.promotion||'');
+  cur.sel=null;cur.marks={[from]:'last',[to]:'last'};draw();
+  let ok=uci.slice(0,4)===pz.best.slice(0,4)||c.in_checkmate();
+  if(!ok){
+    cur.busy=true;say('Checking your move…');
+    const r=await evalFen(pz.fen,DEPTH,uci);
+    cur.busy=false;if(P!==cur)return;
+    ok=pz.mate?(r.mate>0&&r.mate<=pz.mate):r.score>=pz.bestScore-60;
+  }
+  if(ok){
+    cur.done=true;cur.marks={[from]:'ok',[to]:'ok'};draw();
+    const exact=uci.slice(0,4)===pz.best.slice(0,4);cur.alt=!exact;
+    say(cur.wrong||cur.hint?(exact?'Got it!':'Got it! That works too.'):(exact?'Yes! You found it!':'Great move! That works too.'),'good');
+    finish(true);
+  }else{
+    cur.wrong++;pz.tries++;
+    cur.marks={[from]:'no',[to]:'no'};draw();
+    say(cur.wrong>=2?'Not that one. Try the Hint button!':'Not quite. Try again!','bad');
+    setTimeout(()=>{if(P!==cur||cur.done)return;c.undo();cur.marks={};draw()},900);
+  }
+}
+
+function hint(){
+  if(!P||P.done||P.busy)return;
+  const {c,pz}=P,from=pz.best.slice(0,2),pc=c.get(from);
+  P.hint++;P.sel=null;P.marks={[from]:'hint'};draw();
+  say(`Hint: look at your ${NAMES[pc.type]} on ${from}.`);
+}
+
+function reveal(){
+  if(!P||P.done||P.busy)return;
+  const {c,pz}=P,mv=toMove(pz.best);
+  c.move(mv);P.done=true;P.revealed=true;P.marks={[mv.from]:'hint',[mv.to]:'hint'};draw();
+  say('Here’s the answer. This puzzle will come back later so you can try again.');
+  finish(false);
+}
+
+function explain(pz,alt){
+  const c=new Chess(pz.fen),bm=c.move(toMove(pz.best));
+  let good;
+  if(pz.mate)good=pz.mate===1?`${bm.san} is checkmate!`:`${bm.san} starts a checkmate in ${pz.mate} moves.`;
+  else if(bm.captured)good=`${bm.san} takes their ${NAMES[bm.captured]}.`;
+  else if(bm.san.includes('+'))good=`${bm.san} is a strong check.`;
+  else good=`${bm.san} was the best move here.`;
+  if(alt&&!pz.mate)good=`Nice! The computer’s favorite was ${bm.san}, and yours works too.`;
+  const g=new Chess(pz.fen);g.move(toMove(pz.playedUci));
+  let bad=`In the game you played ${pz.played}`;
+  if(pz.replyMate)bad+=pz.replyMate===1?', and they could checkmate you right away.':`, which let them start a checkmate.`;
+  else if(pz.reply){const rm=g.move(toMove(pz.reply));bad+=rm&&rm.captured?`, which let them take your ${NAMES[rm.captured]} with ${rm.san}.`:rm?`. Their best answer was ${rm.san}.`:'.'}
+  else bad+='.';
+  return{good,bad};
+}
+
+function finish(solved){
+  const {p,pz}=P;
+  pz.state=solved&&!P.revealed?'solved':'missed';pz.last=Date.now();save();
+  const e=explain(pz,P.alt);
+  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p><p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
+  $('#btns').innerHTML='<button class="primary" id="next">Next puzzle</button>';
+  $('#next').onclick=()=>nextPuzzle(p);
+  $('#next').focus();
+}
+
+function allDone(p){
+  P=null;
+  const s=stats(p);
+  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button></nav>
+  <div class="cheer"><h1>All solved!</h1><p>You’ve finished every puzzle from your games so far.</p>
+  <div class="big"><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div><div><b>${p.puzzles.reduce((n,z)=>n+z.tries,0)}</b><span>wrong tries</span></div></div>
+  <p>Play more games on chess.com, then tap “Check my latest games” for new puzzles.</p></div>`;
+  $('#back').onclick=()=>playerView(p.user);
+}
+
+if(typeof Chess==='undefined'){app.innerHTML='<p>Couldn’t load the chess rules. Check the internet connection and reload.</p>'}
+else home();
+}
+</script>
+</body>
+</html>

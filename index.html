@@ -68,6 +68,8 @@ nav button{min-height:44px;padding:6px 14px}
 .sq.ok{box-shadow:inset 0 0 0 100vmax rgba(110,200,80,.6)}
 .sq.no{box-shadow:inset 0 0 0 100vmax rgba(255,80,60,.6)}
 .sq.mine::before{content:"";position:absolute;inset:0;border:4px solid #e0442a;z-index:2;pointer-events:none}
+.sq.reply::before{content:"";position:absolute;inset:0;border:4px solid #2f8fff;z-index:2;pointer-events:none}
+.blue{color:#6fb4ff}
 .played{background:var(--card);border-left:4px solid #e0442a;border-radius:10px;padding:8px 12px;margin:10px 0 0;font-weight:700}
 .played b{color:#ff8a7a}
 .sq.t::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(40,20,5,.35)}
@@ -338,6 +340,7 @@ function draw(){
     if(sq===sel)cls.push('sel');else if(marks[sq])cls.push(marks[sq]);
     if(mv)cls.push('t',pc?'x':'');
     if(!P.done&&P.mode==='solve'&&P.mine.includes(sq))cls.push('mine');
+    if(P.replySq&&P.replySq.includes(sq))cls.push('reply');
     const name=pc?`${sq}, ${pc.color==='w'?'white':'black'} ${NAMES[pc.type]}`:sq;
     h+=`<button class="${cls.join(' ')}" data-sq="${sq}" aria-label="${name}">${pc?`<span class="pc ${pc.color}">${GLYPH[pc.type]}︎</span>`:''}${f===0?`<span class="lbl r">${rank}</span>`:''}${r===7?`<span class="lbl f">${F[fi]}</span>`:''}</button>`;
   }
@@ -349,7 +352,7 @@ function say(t,cls){const e=$('#say');e.textContent=t;e.className=cls||''}
 function tap(sq){
   if(!P||P.done||P.busy)return;
   const {c}=P;
-  if(P.mode==='explore'&&c.fen()!==P.pz.fen){c.load(P.pz.fen);P.marks=startMarks(P.pz);P.sel=null}
+  if(P.mode==='explore'&&c.fen()!==P.pz.fen){c.load(P.pz.fen);P.marks=startMarks(P.pz);P.sel=null;P.replySq=null}
   if(P.sel&&c.moves({square:P.sel,verbose:true}).some(m=>m.to===sq))return P.mode==='explore'?tryMove(P.sel,sq):attempt(P.sel,sq);
   const pc=c.get(sq);
   P.sel=pc&&pc.color===c.turn()&&P.sel!==sq?sq:null;
@@ -409,9 +412,12 @@ function explain(pz,alt){
   else good=`${bm.san} was the best move here.`;
   if(alt&&!pz.mate)good=`Nice! The computer’s favorite was ${bm.san}, and yours works too.`;
   const g=new Chess(pz.fen);g.move(toMove(pz.playedUci));
+  const them=pz.me==='w'?'Black':'White';
   let bad=`In the game you played ${pz.played}`;
-  if(pz.replyMate)bad+=pz.replyMate===1?', and they could checkmate you right away.':`, which let them start a checkmate.`;
-  else if(pz.reply){const rm=g.move(toMove(pz.reply));bad+=rm&&rm.captured?`, which let them take your ${NAMES[rm.captured]} with ${rm.san}.`:rm?`. Their best answer was ${rm.san}.`:'.'}
+  const rm=pz.reply?g.move(toMove(pz.reply)):null;
+  if(rm&&pz.replyMate)bad+=pz.replyMate===1?`, and ${them} could checkmate you with ${rm.san}.`:`, which let ${them} start a checkmate with ${rm.san}.`;
+  else if(rm&&rm.captured)bad+=`, which let ${them} take your ${NAMES[rm.captured]} with ${rm.san}.`;
+  else if(rm)bad+=`. ${them}’s best answer to it was ${rm.san}.`;
   else bad+='.';
   return{good,bad};
 }
@@ -420,22 +426,33 @@ function finish(solved){
   const {p,pz}=P;
   pz.state=solved&&!P.revealed?'solved':'missed';pz.last=Date.now();save();
   const e=explain(pz,P.alt);
-  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p><p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
+  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}${pz.reply?' <button class="link" id="showgame">Show it on the board</button>':''}</p><p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
   $('#btns').innerHTML='<button id="explore">Try other moves</button><button class="primary" id="next">Next puzzle</button>';
   $('#explore').onclick=explore;
+  if($('#showgame'))$('#showgame').onclick=showGame;
   $('#next').onclick=()=>nextPuzzle(p,P.replay);
   $('#next').focus();
+}
+
+// Shows the move from the game (red) and the opponent's best answer (blue).
+function showGame(){
+  const cur=P,{c,pz}=cur,them=pz.me==='w'?'Black':'White';
+  if(cur.busy)return;
+  c.load(pz.fen);const m=c.move(toMove(pz.playedUci));
+  const rm=new Chess(c.fen()).move(toMove(pz.reply));
+  cur.sel=null;cur.marks={[m.from]:'no',[m.to]:'no'};cur.replySq=rm?[rm.from,rm.to]:null;draw();
+  say(`Red: your game move ${m.san}. Blue: ${them}’s best answer, ${rm?rm.san:''}.`);
 }
 
 /* Explore: try any move from the puzzle position and get feedback on it. */
 function explore(){
   const cur=P,{c,pz}=cur;
-  cur.mode='explore';cur.done=false;cur.sel=null;c.load(pz.fen);cur.marks=startMarks(pz);draw();
+  cur.mode='explore';cur.done=false;cur.sel=null;cur.replySq=null;c.load(pz.fen);cur.marks=startMarks(pz);draw();
   say('Try any move. I’ll tell you how good it is and what they would play next.');
   $('#btns').innerHTML='<button id="best">Show best move</button><button class="primary" id="next">Next puzzle</button>';
   $('#best').onclick=()=>{
     if(cur.busy)return;
-    c.load(pz.fen);const m=c.move(toMove(pz.best));cur.sel=null;cur.marks={[m.from]:'hint',[m.to]:'hint'};draw();
+    c.load(pz.fen);const m=c.move(toMove(pz.best));cur.sel=null;cur.replySq=null;cur.marks={[m.from]:'hint',[m.to]:'hint'};draw();
     say(`The best move is ${m.san}. Tap any piece to try another move.`,'good');
   };
   $('#next').onclick=()=>nextPuzzle(cur.p,cur.replay);
@@ -444,7 +461,7 @@ function explore(){
 async function tryMove(from,to){
   const cur=P,{c,pz}=cur;
   const m=c.move({from,to,promotion:'q'}),uci=from+to+(m.promotion||'');
-  cur.sel=null;cur.marks={[from]:'last',[to]:'last'};draw();
+  cur.sel=null;cur.replySq=null;cur.marks={[from]:'last',[to]:'last'};draw();
   let score,reply=null,replyMate=0;
   if(c.in_checkmate())score=10000;
   else if(c.game_over())score=0;
@@ -464,10 +481,14 @@ async function tryMove(from,to){
   else if(diff<=150){msg=`${m.san} is OK, but there’s something better.`}
   else{msg=`${m.san} is a mistake.`;cls='bad'}
   if(uci.slice(0,4)===pz.playedUci.slice(0,4))msg+=' That’s what you played in the game.';
+  const them=pz.me==='w'?'Black':'White';
   if(reply&&cls!=='good'){
     const rm=new Chess(c.fen()).move(toMove(reply));
-    if(rm)msg+=replyMate?(replyMate===1?` They could checkmate you with ${rm.san}.`:` They could start a checkmate with ${rm.san}.`)
-      :rm.captured?` They would take your ${NAMES[rm.captured]} with ${rm.san}.`:` They would answer ${rm.san}.`;
+    if(rm){
+      cur.replySq=[rm.from,rm.to];draw();
+      msg+=replyMate?(replyMate===1?` ${them} could checkmate you with ${rm.san} (blue).`:` ${them} could start a checkmate with ${rm.san} (blue).`)
+        :rm.captured?` ${them} would take your ${NAMES[rm.captured]} with ${rm.san} (blue).`:` ${them} would answer ${rm.san} (blue).`;
+    }
   }
   say(msg+' Tap any piece to try another move.',cls);
 }

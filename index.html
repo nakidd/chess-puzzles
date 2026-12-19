@@ -236,12 +236,14 @@ function playerView(u){
   <h1>${esc(p.name)}</h1>
   <div class="big"><div><b>${s.todo}</b><span>to solve</span></div><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div></div>
   <button class="primary wide" id="go" ${s.todo?'':'disabled'}>${s.todo?'Start puzzles':'No puzzles yet'}</button>
+  ${s.solved?`<button class="wide" id="replay">Replay solved puzzles (${s.solved})</button>`:''}
   <button class="wide" id="scan">Check my latest games</button>
   <div class="prog" id="prog" hidden><div class="bar"><i></i></div><p></p></div>
   <p class="ctx" style="margin-top:16px">Checking looks at up to ${MAX_GAMES} new games at a time with a chess engine on this phone. It takes a minute or two.</p>
   <button class="link" id="rm">Remove ${esc(p.name)}</button>`;
   $('#back').onclick=home;
   $('#go').onclick=()=>nextPuzzle(p);
+  if($('#replay'))$('#replay').onclick=()=>startReplay(p);
   $('#scan').onclick=()=>scan(p);
   let armed=false;
   $('#rm').onclick=()=>{
@@ -287,22 +289,30 @@ async function scan(p){
 }
 
 /* ---------- puzzles ---------- */
-let P=null;
+let P=null,replayDone=new Set();
+const startMarks=pz=>pz.prev?{[pz.prev[0]]:'last',[pz.prev[1]]:'last'}:{};
 
-function nextPuzzle(p){
+function startReplay(p){replayDone=new Set();nextPuzzle(p,true)}
+
+function nextPuzzle(p,replay){
+  if(replay){
+    const list=p.puzzles.filter(z=>z.state==='solved'&&!replayDone.has(z.id)).sort((a,b)=>a.last-b.last);
+    if(!list.length)return playerView(p.user);
+    replayDone.add(list[0].id);
+    return puzzleView(p,list[0],list.length,true);
+  }
   const left=p.puzzles.filter(z=>z.state!=='solved');
   if(!left.length)return allDone(p);
   left.sort((a,b)=>(a.state==='new'?0:1)-(b.state==='new'?0:1)||a.last-b.last||b.date-a.date);
   puzzleView(p,left[0],left.length);
 }
 
-function puzzleView(p,pz,left){
-  P={p,pz,c:new Chess(pz.fen),sel:null,done:false,busy:false,wrong:0,hint:0,marks:{}};
-  if(pz.prev)P.marks={[pz.prev[0]]:'last',[pz.prev[1]]:'last'};
+function puzzleView(p,pz,left,replay){
+  P={p,pz,c:new Chess(pz.fen),sel:null,done:false,busy:false,wrong:0,hint:0,marks:startMarks(pz),replay:!!replay,mode:'solve'};
   P.mine=[pz.playedUci.slice(0,2),pz.playedUci.slice(2,4)];
   const side=pz.me==='w'?'White':'Black';
   const when=new Date(pz.date*1000).toLocaleDateString(undefined,{month:'short',day:'numeric'});
-  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button><span class="count">${left} to go</span></nav>
+  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button><span class="count">${left} ${replay?'to replay':'to go'}</span></nav>
   <p class="ctx">vs ${esc(pz.opp)} · ${esc(when)} · move ${pz.moveNo}</p>
   <h2><span class="turn ${pz.me}"></span>${pz.mate?(pz.mate===1?'Checkmate in one!':`Checkmate in ${pz.mate}!`):`You’re ${side}. Find a better move.`}</h2>
   <p class="played">In the game you played <b>${esc(pz.played)}</b> (red squares). ${pz.mate?'You missed a checkmate!':'There was something better.'}</p>
@@ -327,7 +337,7 @@ function draw(){
     if((fi+rank)%2===1)cls.push('d');
     if(sq===sel)cls.push('sel');else if(marks[sq])cls.push(marks[sq]);
     if(mv)cls.push('t',pc?'x':'');
-    if(!P.done&&P.mine.includes(sq))cls.push('mine');
+    if(!P.done&&P.mode==='solve'&&P.mine.includes(sq))cls.push('mine');
     const name=pc?`${sq}, ${pc.color==='w'?'white':'black'} ${NAMES[pc.type]}`:sq;
     h+=`<button class="${cls.join(' ')}" data-sq="${sq}" aria-label="${name}">${pc?`<span class="pc ${pc.color}">${GLYPH[pc.type]}︎</span>`:''}${f===0?`<span class="lbl r">${rank}</span>`:''}${r===7?`<span class="lbl f">${F[fi]}</span>`:''}</button>`;
   }
@@ -339,7 +349,8 @@ function say(t,cls){const e=$('#say');e.textContent=t;e.className=cls||''}
 function tap(sq){
   if(!P||P.done||P.busy)return;
   const {c}=P;
-  if(P.sel&&c.moves({square:P.sel,verbose:true}).some(m=>m.to===sq))return attempt(P.sel,sq);
+  if(P.mode==='explore'&&c.fen()!==P.pz.fen){c.load(P.pz.fen);P.marks=startMarks(P.pz);P.sel=null}
+  if(P.sel&&c.moves({square:P.sel,verbose:true}).some(m=>m.to===sq))return P.mode==='explore'?tryMove(P.sel,sq):attempt(P.sel,sq);
   const pc=c.get(sq);
   P.sel=pc&&pc.color===c.turn()&&P.sel!==sq?sq:null;
   draw();
@@ -410,9 +421,55 @@ function finish(solved){
   pz.state=solved&&!P.revealed?'solved':'missed';pz.last=Date.now();save();
   const e=explain(pz,P.alt);
   $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p><p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
-  $('#btns').innerHTML='<button class="primary" id="next">Next puzzle</button>';
-  $('#next').onclick=()=>nextPuzzle(p);
+  $('#btns').innerHTML='<button id="explore">Try other moves</button><button class="primary" id="next">Next puzzle</button>';
+  $('#explore').onclick=explore;
+  $('#next').onclick=()=>nextPuzzle(p,P.replay);
   $('#next').focus();
+}
+
+/* Explore: try any move from the puzzle position and get feedback on it. */
+function explore(){
+  const cur=P,{c,pz}=cur;
+  cur.mode='explore';cur.done=false;cur.sel=null;c.load(pz.fen);cur.marks=startMarks(pz);draw();
+  say('Try any move. I’ll tell you how good it is and what they would play next.');
+  $('#btns').innerHTML='<button id="best">Show best move</button><button class="primary" id="next">Next puzzle</button>';
+  $('#best').onclick=()=>{
+    if(cur.busy)return;
+    c.load(pz.fen);const m=c.move(toMove(pz.best));cur.sel=null;cur.marks={[m.from]:'hint',[m.to]:'hint'};draw();
+    say(`The best move is ${m.san}. Tap any piece to try another move.`,'good');
+  };
+  $('#next').onclick=()=>nextPuzzle(cur.p,cur.replay);
+}
+
+async function tryMove(from,to){
+  const cur=P,{c,pz}=cur;
+  const m=c.move({from,to,promotion:'q'}),uci=from+to+(m.promotion||'');
+  cur.sel=null;cur.marks={[from]:'last',[to]:'last'};draw();
+  let score,reply=null,replyMate=0;
+  if(c.in_checkmate())score=10000;
+  else if(c.game_over())score=0;
+  else{
+    cur.busy=true;say('Thinking…');
+    const r=await evalFen(c.fen(),DEPTH);
+    cur.busy=false;if(P!==cur||cur.mode!=='explore')return;
+    score=-r.score;reply=r.best;replyMate=r.mate>0?r.mate:0;
+  }
+  const diff=pz.bestScore-score,exact=uci.slice(0,4)===pz.best.slice(0,4);
+  let msg,cls='';
+  if(c.in_checkmate()){msg=`${m.san} is checkmate!`;cls='good'}
+  else if(exact){msg=`${m.san} is the best move!`;cls='good'}
+  else if(pz.mate&&score>=9000){msg=`${m.san} also leads to checkmate, just a little slower.`;cls='good'}
+  else if(pz.mate&&score>=300){msg=`${m.san} is a good move, but you had a checkmate!`}
+  else if(diff<=60){msg=`${m.san} is a great move, about as good as the best one.`;cls='good'}
+  else if(diff<=150){msg=`${m.san} is OK, but there’s something better.`}
+  else{msg=`${m.san} is a mistake.`;cls='bad'}
+  if(uci.slice(0,4)===pz.playedUci.slice(0,4))msg+=' That’s what you played in the game.';
+  if(reply&&cls!=='good'){
+    const rm=new Chess(c.fen()).move(toMove(reply));
+    if(rm)msg+=replyMate?(replyMate===1?` They could checkmate you with ${rm.san}.`:` They could start a checkmate with ${rm.san}.`)
+      :rm.captured?` They would take your ${NAMES[rm.captured]} with ${rm.san}.`:` They would answer ${rm.san}.`;
+  }
+  say(msg+' Tap any piece to try another move.',cls);
 }
 
 function allDone(p){
@@ -421,8 +478,10 @@ function allDone(p){
   app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button></nav>
   <div class="cheer"><h1>All solved!</h1><p>You’ve finished every puzzle from your games so far.</p>
   <div class="big"><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div><div><b>${p.puzzles.reduce((n,z)=>n+z.tries,0)}</b><span>wrong tries</span></div></div>
-  <p>Play more games on chess.com, then tap “Check my latest games” for new puzzles.</p></div>`;
+  <p>Play more games on chess.com, then tap “Check my latest games” for new puzzles.</p>
+  <button class="wide" id="replay">Replay solved puzzles</button></div>`;
   $('#back').onclick=()=>playerView(p.user);
+  $('#replay').onclick=()=>startReplay(p);
 }
 
 if(typeof Chess==='undefined'){app.innerHTML='<p>Couldn’t load the chess rules. Check the internet connection and reload.</p>'}

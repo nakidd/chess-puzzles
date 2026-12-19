@@ -100,7 +100,8 @@ nav button{min-height:44px;padding:6px 14px}
 const SF_URL='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
 const API='https://api.chess.com/pub/player/';
 const KEY='better-move-v1';
-const DEPTH=10;          // engine search depth per position
+const DEPTH=10;          // quick engine search depth per position
+const DEEP=15;           // deeper second look at each possible puzzle
 const MAX_GAMES=8;       // games checked per tap of "Check my latest games"
 const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const GLYPH={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
@@ -141,6 +142,27 @@ function evalFen(fen,depth,onlyMove){
   });
   const p=queue.then(run);queue=p.catch(()=>{});return p;
 }
+// Evaluates a position, handling games that are already over.
+function evalPos(fen,depth){
+  const c=new Chess(fen);
+  if(c.in_checkmate())return Promise.resolve({score:-10000,mate:0,best:null});
+  if(c.game_over())return Promise.resolve({score:0,mate:null,best:null});
+  return evalFen(fen,depth);
+}
+// a = position before the move, z = position after it.
+function isPuzzle(a,z,uci){
+  const best=a.score,played=-z.score,loss=best-played;
+  const blunder=loss>=200&&best>=-50&&played<=400;   // gave away 2+ pawns from an OK position
+  const missedMate=a.mate>0&&a.mate<=3&&played<9000;  // had a short checkmate and missed it
+  return !!a.best&&a.best.slice(0,4)!==uci.slice(0,4)&&(blunder||missedMate);
+}
+const afterMove=(fen,uci)=>{const c=new Chess(fen);c.move(toMove(uci));return c.fen()};
+// Looks again more deeply. Returns fresh puzzle details, or null if it wasn't really a mistake.
+async function deepCheck(fen,uci){
+  const a=await evalPos(fen,DEEP),z=await evalPos(afterMove(fen,uci),DEEP);
+  if(!isPuzzle(a,z,uci))return null;
+  return{best:a.best,bestScore:a.score,mate:a.mate>0?a.mate:0,reply:z.best,replyMate:z.mate>0?z.mate:0,deep:true};
+}
 const toMove=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});
 
 /* ---------- chess.com games ---------- */
@@ -169,30 +191,18 @@ async function analyzeGame(g,user,prog){
   const b=new Chess(),fens=[b.fen()];
   for(const m of hist){b.move(m.san);fens.push(b.fen())}
   const cache={};
-  const ev=async k=>{
-    if(cache[k])return cache[k];
-    const c=new Chess(fens[k]);
-    let r;
-    if(c.in_checkmate())r={score:-10000,mate:0,best:null};
-    else if(c.game_over())r={score:0,mate:null,best:null};
-    else r=await evalFen(fens[k],DEPTH);
-    return cache[k]=r;
-  };
+  const ev=async k=>cache[k]||(cache[k]=await evalPos(fens[k],DEPTH));
   const out=[];
   for(let k=0;k<hist.length;k++){
     if(hist[k].color!==me)continue;
     prog(k,hist.length);
     const a=await ev(k),z=await ev(k+1);
-    const best=a.score,played=-z.score,loss=best-played;
     const m=hist[k],uci=m.from+m.to+(m.promotion||'');
-    const blunder=loss>=200&&best>=-50&&played<=400;   // gave away 2+ pawns from an OK position
-    const missedMate=a.mate>0&&a.mate<=3&&played<9000;  // had a short checkmate and missed it
-    if(a.best&&a.best!==uci&&(blunder||missedMate)){
-      out.push({id:g.url+'#'+k,fen:fens[k],best:a.best,bestScore:best,mate:a.mate>0?a.mate:0,
-        played:m.san,playedUci:uci,reply:z.best,replyMate:z.mate>0?z.mate:0,
-        prev:k?[hist[k-1].from,hist[k-1].to]:null,me,opp,date:g.end_time,url:g.url,
-        moveNo:Math.floor(k/2)+1,state:'new',tries:0,last:0});
-    }
+    if(!isPuzzle(a,z,uci))continue;
+    const d=await deepCheck(fens[k],uci);
+    if(d)out.push({id:g.url+'#'+k,fen:fens[k],...d,played:m.san,playedUci:uci,
+      prev:k?[hist[k-1].from,hist[k-1].to]:null,me,opp,date:g.end_time,url:g.url,
+      moveNo:Math.floor(k/2)+1,state:'new',tries:0,last:0});
   }
   return out;
 }
@@ -270,10 +280,19 @@ async function scan(p){
   scanning={user:p.user,text:'Getting games from chess.com…',frac:0};
   const upd=()=>{if(!P&&$('#prog'))showProgress(p)};
   upd();
-  let found=0,done=0;
+  let found=0,done=0,removed=0;
   try{
+    const old=p.puzzles.filter(z=>!z.deep&&z.state!=='solved');
+    for(let i=0;i<old.length;i++){
+      scanning.text=`Double-checking older puzzles: ${i+1} of ${old.length}…`;scanning.frac=i/old.length;upd();
+      const z=old[i],d=await deepCheck(z.fen,z.playedUci);
+      if(d)Object.assign(z,d);else{p.puzzles.splice(p.puzzles.indexOf(z),1);removed++}
+      save();
+    }
+    scanning.frac=0;
     const games=(await fetchGames(p.user)).filter(g=>!p.seen.includes(g.url)).slice(0,MAX_GAMES);
-    if(!games.length){p.note='No new games in the last two months. Play some more and check again!'}
+    const fixed=removed?` Removed ${removed} older puzzle${removed===1?' that wasn’t a real mistake':'s that weren’t real mistakes'}.`:'';
+    if(!games.length){p.note='No new games in the last two months. Play some more and check again!'+fixed}
     for(let i=0;i<games.length;i++){
       scanning.text=`Game ${i+1} of ${games.length}: starting the engine…`;upd();
       const pz=await analyzeGame(games[i],p.user,(ply,n)=>{
@@ -283,7 +302,7 @@ async function scan(p){
       found+=pz.length;done++;
       p.puzzles.push(...pz);p.seen.push(games[i].url);save();
     }
-    if(games.length)p.note=`Checked ${done} game${done===1?'':'s'} and found ${found} new puzzle${found===1?'':'s'}.`;
+    if(games.length)p.note=`Checked ${done} game${done===1?'':'s'} and found ${found} new puzzle${found===1?'':'s'}.`+fixed;
   }catch(x){
     p.note=x.message==='notfound'?'chess.com doesn’t know this username.':'Something went wrong talking to chess.com. Try again in a bit.';
   }
@@ -407,6 +426,55 @@ function reveal(){
   finish(false);
 }
 
+/* Why is the opponent's reply strong? Plain-language reasons for beginners. */
+const VAL={p:1,n:3,b:3,r:5,q:9,k:100};
+const flipTurn=fen=>{const f=fen.split(' ');f[1]=f[1]==='w'?'b':'w';f[3]='-';return f.join(' ')};
+const listNames=a=>a.length<2?a[0]:a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+// fen: position where the opponent is about to play reply (uci).
+async function whyReply(fen,uci,mateIn){
+  const c=new Chess(fen),rm=c.move(toMove(uci));
+  if(!rm)return'';
+  const piece=NAMES[rm.piece],after=c.fen(),check=c.in_check();
+  if(c.in_checkmate())return`${rm.san} is checkmate.`;
+  if(mateIn)return`${rm.san} starts a checkmate you can’t stop.`;
+  // Can you take back on that square?
+  const canRetake=c.moves({verbose:true}).some(m=>m.to===rm.to);
+  // What does the moved piece attack now? (Pretend they get to move again.)
+  let hits=[];
+  try{
+    const f=new Chess(flipTurn(after));
+    hits=f.moves({square:rm.to,verbose:true}).filter(m=>m.captured&&m.captured!=='k').filter(m=>{
+      if(VAL[m.captured]>VAL[rm.piece])return true;
+      const t=new Chess(flipTurn(after));t.move(m);
+      return !t.moves({verbose:true}).some(x=>x.to===m.to);   // no protection
+    });
+  }catch(e){}
+  const hitNames=hits.map(m=>`${NAMES[m.captured]} on ${m.to}`);
+  // What would they do next if you did nothing?
+  let threat=null;
+  if(!check){
+    try{
+      const fl=flipTurn(after),t=await evalFen(fl,8);
+      if(t.best&&t.best!=='(none)')threat={m:new Chess(fl).move(toMove(t.best)),mate:t.mate>0};
+    }catch(e){}
+  }
+  if(threat&&threat.m&&threat.mate&&!rm.captured)return`${rm.san} threatens checkmate: next they want to play ${threat.m.san}.`;
+  if(rm.captured){
+    if(!canRetake)return`${rm.san} takes your ${NAMES[rm.captured]} for free, because nothing of yours can take back.`;
+    if(VAL[rm.captured]>VAL[rm.piece])return`${rm.san} takes your ${NAMES[rm.captured]} with a ${piece}. Even if you take back, they win, because your ${NAMES[rm.captured]} is worth more.`;
+  }
+  if(check&&hitNames.length)return`${rm.san} is check, and the ${piece} also attacks your ${listNames(hitNames)}. You have to save your king first, then they take it.`;
+  if(hitNames.length>=2)return`${rm.san} is a fork: the ${piece} attacks your ${listNames(hitNames)} at the same time, and you can only save one.`;
+  if(hitNames.length){
+    const h=hits[0],big=VAL[h.captured]>VAL[rm.piece];
+    return`${rm.san} attacks your ${hitNames[0]}${big?` with a ${piece}, which is worth less`:', which has no protection'}.`;
+  }
+  if(rm.captured)return`${rm.san} takes your ${NAMES[rm.captured]}.`;
+  if(threat&&threat.m&&threat.m.captured)return`${rm.san} threatens to take your ${NAMES[threat.m.captured]} on ${threat.m.to} next with ${threat.m.san}.`;
+  if(check)return`${rm.san} is check, so you have to spend your move saving your king.`;
+  return`${rm.san} makes their position stronger. It’s the computer’s favorite move here.`;
+}
+
 function explain(pz,alt){
   const c=new Chess(pz.fen),bm=c.move(toMove(pz.best));
   let good;
@@ -417,12 +485,8 @@ function explain(pz,alt){
   if(alt&&!pz.mate)good=`Nice! The computer’s favorite was ${bm.san}, and yours works too.`;
   const g=new Chess(pz.fen);g.move(toMove(pz.playedUci));
   const them=pz.me==='w'?'Black':'White';
-  let bad=`In the game you played ${pz.played}`;
   const rm=pz.reply?g.move(toMove(pz.reply)):null;
-  if(rm&&pz.replyMate)bad+=pz.replyMate===1?`, and ${them} could checkmate you with ${rm.san}.`:`, which let ${them} start a checkmate with ${rm.san}.`;
-  else if(rm&&rm.captured)bad+=`, which let ${them} take your ${NAMES[rm.captured]} with ${rm.san}.`;
-  else if(rm)bad+=`. ${them}’s best answer to it was ${rm.san}.`;
-  else bad+='.';
+  const bad=`In the game you played ${pz.played}.`+(rm?` ${them}’s best answer was ${rm.san}.`:'');
   return{good,bad};
 }
 
@@ -430,12 +494,16 @@ function finish(solved){
   const {p,pz}=P;
   pz.state=solved&&!P.revealed?'solved':'missed';pz.last=Date.now();save();
   const e=explain(pz,P.alt);
-  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}${pz.reply?' <button class="link" id="showgame">Show it on the board</button>':''}</p><p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
+  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p>${pz.reply?'<p><b>Why it’s strong:</b> <span id="whyreply">thinking…</span></p><p><button class="link" id="showgame">Show it on the board</button></p>':''}<p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
   $('#btns').innerHTML='<button id="explore">Try other moves</button><button class="primary" id="next">Next puzzle</button>';
   $('#explore').onclick=explore;
   if($('#showgame'))$('#showgame').onclick=showGame;
   $('#next').onclick=()=>nextPuzzle(p,P.replay);
   $('#next').focus();
+  const cur=P;
+  if(pz.reply)whyReply(afterMove(pz.fen,pz.playedUci),pz.reply,pz.replyMate).then(t=>{
+    cur.whyText=t;if(P===cur&&$('#whyreply'))$('#whyreply').textContent=t;
+  });
 }
 
 // Shows the move from the game (red) and the opponent's best answer (blue).
@@ -445,7 +513,7 @@ function showGame(){
   c.load(pz.fen);const m=c.move(toMove(pz.playedUci));
   const rm=new Chess(c.fen()).move(toMove(pz.reply));
   cur.sel=null;cur.marks={[m.from]:'no',[m.to]:'no'};cur.replySq=rm?[rm.from,rm.to]:null;draw();
-  say(`Red: your game move ${m.san}. Blue: ${them}’s best answer, ${rm?rm.san:''}.`);
+  say(`Red: your game move ${m.san}. Blue: ${them}’s best answer, ${rm?rm.san:''}.`+(cur.whyText?' '+cur.whyText:''));
 }
 
 /* Explore: try any move from the puzzle position and get feedback on it. */
@@ -490,8 +558,11 @@ async function tryMove(from,to){
     const rm=new Chess(c.fen()).move(toMove(reply));
     if(rm){
       cur.replySq=[rm.from,rm.to];draw();
-      msg+=replyMate?(replyMate===1?` ${them} could checkmate you with ${rm.san} (blue).`:` ${them} could start a checkmate with ${rm.san} (blue).`)
-        :rm.captured?` ${them} would take your ${NAMES[rm.captured]} with ${rm.san} (blue).`:` ${them} would answer ${rm.san} (blue).`;
+      msg+=` ${them} would answer ${rm.san} (blue).`;
+      cur.busy=true;
+      const why=await whyReply(c.fen(),reply,replyMate);
+      cur.busy=false;if(P!==cur||cur.mode!=='explore')return;
+      msg+=' '+why;
     }
   }
   say(msg+' Tap any piece to try another move.',cls);

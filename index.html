@@ -189,6 +189,9 @@ nav button{min-height:44px;padding:6px 14px}
 .seg button small{display:block;font-size:12px;color:var(--mute);font-weight:700}
 .seg button.on{background:linear-gradient(180deg,var(--accent2),var(--accent));color:#24110a}
 .seg button.on small{color:#4a2410}
+.lvl{margin:4px 0 14px}
+.seg3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.seg3 button{padding:6px 4px;font-size:15px}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -278,18 +281,30 @@ function evalPos(fen,depth){
   if(c.game_over())return Promise.resolve({score:0,mate:null,best:null});
   return evalFen(fen,depth);
 }
+/* ---------- levels: what counts as a mistake ---------- */
+// loss: centipawns a move must give away to become a puzzle. mate: longest missed mate that counts.
+// li: lichess puzzle difficulty. lenient: normal opening moves only count as slips above this drop.
+const LEVELS={
+  beginner:{name:'Beginner',range:'under 900',loss:200,mate:3,li:'easiest',lenient:0.3},
+  improving:{name:'Improving',range:'900–1400',loss:140,mate:4,li:'easier',lenient:0.2},
+  club:{name:'Club',range:'1400+',loss:100,mate:5,li:'normal',lenient:0}
+};
+const suggestLevel=r=>!r?null:r<900?'beginner':r<1400?'improving':'club';
+const levelKey=p=>p&&LEVELS[p.level]?p.level:(p&&p.suggest)||'beginner';
+const levelOf=p=>LEVELS[levelKey(p)];
 // a = position before the move, z = position after it.
-function isPuzzle(a,z,uci){
+function isPuzzle(a,z,uci,lv){
+  const L=lv||LEVELS.beginner;
   const best=a.score,played=-z.score,loss=best-played;
-  const blunder=loss>=200&&best>=-50&&played<=400;   // gave away 2+ pawns from an OK position
-  const missedMate=a.mate>0&&a.mate<=3&&played<9000;  // had a short checkmate and missed it
+  const blunder=loss>=L.loss&&best>=-50&&played<=400;   // gave something away from an OK position
+  const missedMate=a.mate>0&&a.mate<=L.mate&&played<9000;  // had a short checkmate and missed it
   return !!a.best&&a.best.slice(0,4)!==uci.slice(0,4)&&(blunder||missedMate);
 }
 const afterMove=(fen,uci)=>{const c=new Chess(fen);c.move(toMove(uci));return c.fen()};
 // Looks again more deeply. Returns fresh puzzle details, or null if it wasn't really a mistake.
-async function deepCheck(fen,uci){
+async function deepCheck(fen,uci,lv){
   const a=await evalPos(fen,DEEP),z=await evalPos(afterMove(fen,uci),DEEP);
-  if(!isPuzzle(a,z,uci))return null;
+  if(!isPuzzle(a,z,uci,lv))return null;
   return{best:a.best,bestScore:a.score,mate:a.mate>0?a.mate:0,reply:z.best,replyMate:z.mate>0?z.mate:0,deep:true};
 }
 const toMove=u=>({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]||'q'});
@@ -311,7 +326,7 @@ async function fetchGames(user,months=2){
 }
 
 // Finds the moments in one game where the player had a much better move.
-async function analyzeGame(g,user,prog){
+async function analyzeGame(g,user,prog,lv){
   const full=new Chess();
   if(!full.load_pgn(g.pgn))return[];
   const hist=full.history({verbose:true});
@@ -327,8 +342,8 @@ async function analyzeGame(g,user,prog){
     prog(k,hist.length);
     const a=await ev(k),z=await ev(k+1);
     const m=hist[k],uci=m.from+m.to+(m.promotion||'');
-    if(!isPuzzle(a,z,uci))continue;
-    const d=await deepCheck(fens[k],uci);
+    if(!isPuzzle(a,z,uci,lv))continue;
+    const d=await deepCheck(fens[k],uci,lv);
     if(d)out.push({id:g.url+'#'+k,fen:fens[k],...d,played:m.san,playedUci:uci,
       prev:k?[hist[k-1].from,hist[k-1].to]:null,me,opp,date:g.end_time,url:g.url,
       moveNo:Math.floor(k/2)+1,state:'new',tries:0,last:0});
@@ -401,6 +416,9 @@ function playerView(u){
   app.innerHTML=`<nav><button id="back">← Players</button></nav>
   <h1>${esc(p.name)}</h1>
   <div class="big"><div><b>${s.todo}</b><span>to solve</span></div><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div></div>
+  <section class="lvl"><p class="elabel">Level</p>
+    <div class="seg seg3" role="radiogroup" aria-label="Level">${Object.entries(LEVELS).map(([k,L])=>`<button role="radio" aria-checked="${levelKey(p)===k}" class="${levelKey(p)===k?'on':''}" data-lv="${k}">${L.name}<small>${L.range}</small></button>`).join('')}</div>
+    <p class="ctx" id="lvlnote">${levelNote(p)}</p></section>
   <button class="primary wide" id="go" ${s.todo?'':'disabled'}>${s.todo?'Start puzzles':'No puzzles yet'}</button>
   <button class="wide" id="review">Review a game</button>
   <button class="wide" id="practice">Practice my mistakes</button>
@@ -416,6 +434,13 @@ function playerView(u){
   $('#review').onclick=()=>gamesView(p);
   $('#practice').onclick=()=>practiceView(p);
   $('#openings').onclick=()=>openingsView(p);
+  app.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{
+    if(scanning||levelKey(p)===b.dataset.lv&&p.level)return;
+    const was=levelKey(p);p.level=b.dataset.lv;
+    if(was!==p.level){p.seen=[];p.lvlChanged=true}   // recheck recent games at the new level
+    save();playerView(u);
+  });
+  loadRating(p);
   $('#scan').onclick=()=>scan(p);
   let armed=false;
   $('#rm').onclick=()=>{
@@ -425,6 +450,29 @@ function playerView(u){
   showProgress(p);
 }
 
+function levelNote(p){
+  const r=p.rating,parts=[];
+  if(r)for(const k of ['rapid','blitz','bullet'])if(r[k])parts.push(`${k} ${r[k]}`);
+  let t=parts.length?`chess.com rating: ${parts.join(' · ')}. `:'';
+  if(!p.level&&p.suggest)t+=`${LEVELS[p.suggest].name} is suggested from the rating. `;
+  t+=p.lvlChanged?'Tap “Check my latest games” to look at recent games again at this level.':
+    {beginner:'Puzzles come from big mistakes, like losing a piece.',improving:'Puzzles also come from smaller mistakes, like losing a pawn or two.',club:'Puzzles come from any clear mistake, including losing a pawn.'}[levelKey(p)];
+  return esc(t);
+}
+// Reads the player's chess.com ratings (once a day) to suggest a level.
+async function loadRating(p){
+  if(p.rating&&Date.now()-p.rating.t<864e5)return;
+  try{
+    const st=await getJSON(API+encodeURIComponent(p.user)+'/stats'),g=k=>st['chess_'+k]?.last?.rating||0;
+    p.rating={rapid:g('rapid'),blitz:g('blitz'),bullet:g('bullet'),t:Date.now()};
+    p.suggest=suggestLevel(Math.max(p.rating.rapid,p.rating.blitz)||p.rating.bullet);
+    save();
+    if(!P&&$('#lvlnote')&&$('h1')?.textContent===p.name){
+      if(!p.level)app.querySelectorAll('[data-lv]').forEach(b=>{const on=b.dataset.lv===levelKey(p);b.classList.toggle('on',on);b.setAttribute('aria-checked',on)});
+      $('#lvlnote').innerHTML=levelNote(p);
+    }
+  }catch(e){}
+}
 function showProgress(p){
   const box=$('#prog');if(!box)return;
   if(scanning&&scanning.user===p.user){
@@ -444,7 +492,7 @@ async function scan(p){
     const old=p.puzzles.filter(z=>!z.deep&&z.state!=='solved');
     for(let i=0;i<old.length;i++){
       scanning.text=`Double-checking older puzzles: ${i+1} of ${old.length}…`;scanning.frac=i/old.length;upd();
-      const z=old[i],d=await deepCheck(z.fen,z.playedUci);
+      const z=old[i],d=await deepCheck(z.fen,z.playedUci,levelOf(p));
       if(d)Object.assign(z,d);else{p.puzzles.splice(p.puzzles.indexOf(z),1);removed++}
       save();
     }
@@ -454,10 +502,11 @@ async function scan(p){
     if(!games.length){p.note='No new games in the last two months. Play some more and check again!'+fixed}
     for(let i=0;i<games.length;i++){
       scanning.text=`Game ${i+1} of ${games.length}: starting the engine…`;upd();
-      const pz=await analyzeGame(games[i],p.user,(ply,n)=>{
+      const have=new Set(p.puzzles.map(z=>z.id));
+      const pz=(await analyzeGame(games[i],p.user,(ply,n)=>{
         scanning.frac=(i+ply/n)/games.length;
         scanning.text=`Game ${i+1} of ${games.length} · move ${Math.floor(ply/2)+1} · ${found} puzzles found`;upd();
-      });
+      },levelOf(p))).filter(z=>!have.has(z.id));
       found+=pz.length;done++;
       p.puzzles.push(...pz);p.seen.push(games[i].url);save();
     }
@@ -465,7 +514,7 @@ async function scan(p){
   }catch(x){
     p.note=x.message==='notfound'?'chess.com doesn’t know this username.':'Something went wrong talking to chess.com. Try again in a bit.';
   }
-  scanning=null;save();
+  scanning=null;delete p.lvlChanged;save();
   if(!P&&$('#prog'))playerView(p.user);
 }
 
@@ -904,10 +953,10 @@ function fromLichess(x,theme){
       url:'https://lichess.org/training/'+x.puzzle.id,rating:x.puzzle.rating};
   }catch(e){return null}
 }
-async function lichessPuzzles(angle){
+async function lichessPuzzles(angle,diff){
   const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),10000);
   try{
-    const r=await fetch(`https://lichess.org/api/puzzle/batch/${angle}?nb=15&difficulty=easiest`,{signal:ctl.signal,headers:{Accept:'application/json'}});
+    const r=await fetch(`https://lichess.org/api/puzzle/batch/${angle}?nb=15&difficulty=${diff||'easiest'}`,{signal:ctl.signal,headers:{Accept:'application/json'}});
     if(!r.ok)return[];
     return (await r.json()).puzzles||[];
   }catch(e){return[]}finally{clearTimeout(tm)}
@@ -925,7 +974,7 @@ async function startDrill(p,theme){
   p.liSeen=p.liSeen||[];
   let fresh=[];
   for(const a of T.angles){
-    const got=(await lichessPuzzles(a)).map(x=>fromLichess(x,theme)).filter(x=>x&&!p.liSeen.includes(x.id));
+    const got=(await lichessPuzzles(a,levelOf(p).li)).map(x=>fromLichess(x,theme)).filter(x=>x&&!p.liSeen.includes(x.id));
     fresh=fresh.concat(got);
     if(fresh.length>=8)break;
   }
@@ -1176,7 +1225,7 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     if(best&&uci.slice(0,4)===best.slice(0,4))cls='best';
     else if(drop>=0.3)cls='blunder';else if(drop>=0.2)cls='mistake';else if(drop>=0.1)cls='inacc';else if(drop<0.02)cls='excellent';
     // Normal opening moves (develop, castle, center pawn) aren't called slips unless they lose a lot.
-    if(k<20&&(cls==='inacc'||cls==='mistake')&&drop<0.3&&goodReason(fens[k],m))cls='good';
+    if(k<20&&(cls==='inacc'||cls==='mistake')&&drop<levelOf(p).lenient&&goodReason(fens[k],m))cls='good';
     const pb=50+50*wb,pa=50+50*wa;
     const acc=pa>=pb?100:Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*(pb-pa))-3.1669));
     // game phase
@@ -1502,11 +1551,11 @@ async function evalO(fen,depth){
 }
 const dropOf=(a,z)=>wc(a.s)-wc(-z.s);   // how much the mover's winning chances fell
 // A move that follows the opening rules (develop, castle, center pawn) only counts as weak if it loses a lot.
-const isSlip=(fen,uci,a,z)=>{
+const isSlip=(fen,uci,a,z,lv)=>{
   if(a.b&&a.b.slice(0,4)===uci.slice(0,4))return false;
   const d=dropOf(a,z);if(d<SLIP)return false;
   const m=new Chess(fen).move(toMove(uci));
-  return !(m&&goodReason(fen,m)&&d<0.3);
+  return !(m&&goodReason(fen,m)&&d<(lv||LEVELS.beginner).lenient);
 };
 
 // First n moves of a game, read straight from the PGN text.
@@ -1674,12 +1723,12 @@ async function openingView(p,gp){
       const m=x.moves[k];if(m.color!==me)continue;
       const uci=m.from+m.to+(m.promotion||'');
       let a=await evalO(x.fens[k],DEPTH),z=await evalO(x.fens[k+1],DEPTH);
-      if(!isSlip(x.fens[k],uci,a,z))continue;
+      if(!isSlip(x.fens[k],uci,a,z,levelOf(p)))continue;
       if(!box.isConnected)return;
       $('#ov .bar i').style.width=Math.round(gi/games.length*100)+'%';
       $('#ov .prog p').textContent=`Double-checking a tricky moment in game ${gi+1}…`;
       a=await evalO(x.fens[k],DEEP);z=await evalO(x.fens[k+1],DEEP);
-      if(!isSlip(x.fens[k],uci,a,z))continue;
+      if(!isSlip(x.fens[k],uci,a,z,levelOf(p)))continue;
       found={k,fen:x.fens[k],san:m.san,uci,best:a.b,reply:z.b,drop:dropOf(a,z),prev:k?[x.moves[k-1].from,x.moves[k-1].to]:null,g:x.g};
       break;
     }
@@ -1782,10 +1831,10 @@ async function odMove(from,to){
   say('Checking…');$('#why').innerHTML='';
   let a=await evalO(before,DEPTH),z=await evalO(o.c.fen(),DEPTH);
   const isBest=()=>a.b&&a.b.slice(0,4)===uci.slice(0,4);
-  if(isSlip(before,uci,a,z)){a=await evalO(before,13);z=await evalO(o.c.fen(),13)}
+  if(isSlip(before,uci,a,z,levelOf(o.p))){a=await evalO(before,13);z=await evalO(o.c.fen(),13)}
   if(OD!==o)return;
   saveOC();
-  if(!isSlip(before,uci,a,z)||(o.showBest&&o.showBest===uci.slice(0,4))){
+  if(!isSlip(before,uci,a,z,levelOf(o.p))||(o.showBest&&o.showBest===uci.slice(0,4))){
     const bm=new Chess(before).move(toMove(uci)),why=goodReason(before,bm);
     if(!o.tries)o.good++;
     say(o.showBest?`That’s it: ${m.san}.`:isBest()?`★ Best move: ${m.san}!`:`Good move: ${m.san}.`,'good');

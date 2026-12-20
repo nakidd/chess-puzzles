@@ -119,11 +119,10 @@ nav button{min-height:44px;padding:6px 14px}
 #vbtn button{width:100%;margin-top:10px}
 .mlist{display:grid;grid-template-columns:2.6em minmax(0,1fr) minmax(0,1fr);gap:4px;margin-top:16px}
 .mn{color:var(--mute);font-weight:700;align-self:center}
-.mv{min-height:40px;padding:4px 10px;text-align:left;font-weight:700;border-radius:10px;border-width:1px;display:flex;justify-content:space-between}
+.mv{min-height:40px;padding:4px 8px 4px 10px;text-align:left;font-weight:700;border-radius:10px;border-width:1px;display:flex;justify-content:space-between;align-items:center;gap:4px}
 .mv.me{border-color:#45526a}
 .mv i{font-style:normal}
-.mv.blunder i{color:#ff5a3d}.mv.mistake i{color:#ff9a4d}.mv.inacc i{color:#ffd23f}.mv.best i{color:var(--good)}
-.mv.on{background:var(--accent);color:#24110a;border-color:var(--accent)}.mv.on i{color:#24110a}
+.mv.on{background:var(--accent);color:#24110a;border-color:var(--accent)}
 .themes{display:grid;gap:12px;margin-top:14px}
 .theme{border:1px solid var(--line);background:var(--card);border-radius:18px;padding:14px 16px}
 .theme.top{box-shadow:0 0 0 2px var(--accent)}
@@ -147,6 +146,33 @@ nav button{min-height:44px;padding:6px 14px}
 .slip.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .clean{margin-top:14px}
 #ov h2,#olist h2{margin-top:26px}
+
+.ico{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font:900 11px/1 Nunito,sans-serif;font-style:normal;color:#fff;flex:none;letter-spacing:-.5px;vertical-align:middle}
+.ico.best{background:#1fae6f}.ico.excellent{background:#6cc24a}.ico.good{background:#7d8ca3}.ico.inacc{background:#e9b52f;color:#2b1d00}.ico.mistake{background:#ff8a2a}.ico.blunder{background:#f0433a}
+.sum th .ico{width:20px;height:20px}
+.fig{font-family:"Segoe UI Symbol","DejaVu Sans","Noto Sans Symbols 2","Apple Symbols",serif;font-weight:400;margin-right:1px}
+.mcard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:12px}
+.mcard #vico:empty{display:none}
+.mcard #vico .ico{width:30px;height:30px;font-size:14px}
+#vhead{margin:0;font-family:Fredoka,sans-serif;font-weight:600;font-size:20px;line-height:1.15}
+#vhead.best,#vhead.excellent{color:#5fe0a0}#vhead.inacc{color:#f5cf5a}#vhead.mistake{color:#ffa25a}#vhead.blunder{color:#ff6d64}
+.chip{font:800 15px/1 Nunito,sans-serif;background:var(--ink);color:#10141b;border-radius:8px;padding:6px 8px;font-variant-numeric:tabular-nums}
+.chip[hidden]{display:none}
+.mbody{grid-column:1/-1}.mbody .vtxt{margin:4px 0 0}.mbody .vtxt:empty{display:none}
+.bwrap.ev{grid-template-columns:12px 18px minmax(0,1fr);gap:12px 6px}
+#evbar{position:relative;background:#3a4150;border-radius:6px;overflow:hidden}
+#evbar i{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f4f5f7;transition:height .35s}
+#evbar.flip{background:#f4f5f7}#evbar.flip i{background:#3a4150}
+.sq.mk-best,.sq.mk-excellent{box-shadow:inset 0 0 0 100vmax rgba(60,200,130,.45)}
+.sq.mk-good{box-shadow:inset 0 0 0 100vmax rgba(255,214,64,.38)}
+.sq.mk-inacc{box-shadow:inset 0 0 0 100vmax rgba(240,190,50,.55)}
+.sq.mk-mistake{box-shadow:inset 0 0 0 100vmax rgba(255,140,50,.55)}
+.sq.mk-blunder{box-shadow:inset 0 0 0 100vmax rgba(240,67,58,.55)}
+.badge.ico{position:absolute;top:1%;right:1%;width:50%;height:50%;font-size:5.4cqw;letter-spacing:-.3cqw;z-index:4;box-shadow:0 1px 4px rgba(0,0,0,.5);border:2px solid #fff}
+.vnav5 .playb{padding:6px 4px;font-size:15px}
+.vnav5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.mv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mv .ico{width:20px;height:20px;font-size:10px}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -1007,8 +1033,21 @@ async function gamesView(p){
   box.querySelectorAll('.game').forEach(b=>b.onclick=()=>reviewView(p,games[+b.dataset.i]));
 }
 
-const LABEL={best:'Best move',good:'Good move',inacc:'Inaccuracy',mistake:'Mistake',blunder:'Blunder'};
-const MARK={best:'★',good:'',inacc:'?!',mistake:'?',blunder:'??'};
+const LABEL={best:'Best move',excellent:'Excellent',good:'Good move',inacc:'Inaccuracy',mistake:'Mistake',blunder:'Blunder'};
+const MARK={best:'★',excellent:'',good:'',inacc:'?!',mistake:'?',blunder:'??'};
+const ICON={best:'★',excellent:'!',good:'✓',inacc:'?!',mistake:'?',blunder:'??'};
+const HEAD={best:'is the best move',excellent:'is excellent',good:'is a good move',inacc:'is an inaccuracy',mistake:'is a mistake',blunder:'is a blunder'};
+const okMove=x=>x.cls==='best'||x.cls==='excellent'||x.cls==='good';
+const FIG={K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘'};
+const fig=san=>esc(san).replace(/^[KQRBN]/,c=>`<span class="fig">${FIG[c]}︎</span>`);
+const ico=cls=>`<i class="ico ${cls}" aria-label="${LABEL[cls]}">${ICON[cls]}</i>`;
+// Engine score from White's side as text: +1.4, -2.8, M3, #
+function evalText(s){
+  if(Math.abs(s)>=10000)return'#';
+  if(s>=9000)return'M'+(10000-s);
+  if(s<=-9000)return'−M'+(10000+s);
+  const v=(Math.abs(s)/100).toFixed(1);return v==='0.0'?'0.0':(s>0?'+':'−')+v;
+}
 const wc=x=>2/(1+Math.exp(-0.00368208*x))-1;   // winning chances, -1..1
 
 async function reviewView(p,g){
@@ -1067,7 +1106,9 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     const uci=m.from+m.to+(m.promotion||''),best=ev[k].b;
     let cls='good';
     if(best&&uci.slice(0,4)===best.slice(0,4))cls='best';
-    else if(drop>=0.3)cls='blunder';else if(drop>=0.2)cls='mistake';else if(drop>=0.1)cls='inacc';
+    else if(drop>=0.3)cls='blunder';else if(drop>=0.2)cls='mistake';else if(drop>=0.1)cls='inacc';else if(drop<0.02)cls='excellent';
+    // Normal opening moves (develop, castle, center pawn) aren't called slips unless they lose a lot.
+    if(k<20&&(cls==='inacc'||cls==='mistake')&&drop<0.3&&goodReason(fens[k],m))cls='good';
     const pb=50+50*wb,pa=50+50*wa;
     const acc=pa>=pb?100:Math.max(0,Math.min(100,103.1668*Math.exp(-0.04354*(pb-pa))-3.1669));
     // game phase
@@ -1092,14 +1133,14 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   for(const x of theirs){
     const y=mv[x.k+1];
     if(!bad(x)||!y)continue;
-    if(y.cls==='best'||y.cls==='good')punished.push({x,y});
+    if(okMove(y))punished.push({x,y});
     else if(bad(y))missed.push({x,y});
   }
   punished.slice(0,3).forEach(({x,y})=>good.push({k:y.k,t:`Move ${y.no}: they slipped with ${x.m.san}, and you made them pay with ${y.m.san}.`}));
   const op10=mine.filter(x=>x.phase==='opening');
   if(op10.length>=5&&!op10.some(bad))good.push({t:'Solid opening: no big mistakes in your first 10 moves.'});
   let run=0,bestRun=0,runEnd=null;
-  for(const x of mine){if(x.cls==='best'||x.cls==='good'){run++;if(run>bestRun){bestRun=run;runEnd=x}}else run=0}
+  for(const x of mine){if(okMove(x)){run++;if(run>bestRun){bestRun=run;runEnd=x}}else run=0}
   if(bestRun>=8)good.push({k:runEnd.k,t:`You played ${bestRun} good moves in a row, up to move ${runEnd.no}.`});
 
   // What to work on
@@ -1116,22 +1157,24 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   if(nbad>=2){const top=Object.keys(ph).sort((a,b)=>ph[b]-ph[a])[0];if(ph[top]>=2)work.push({t:`Most of your mistakes (${ph[top]} of ${nbad}) came in the ${top}.`})}
   if(!nbad)work.push({t:'No mistakes or blunders in this game. Excellent!'});
 
-  const row=(name,a)=>`<tr><th>${name}</th><td>${avg(a)}%</td><td>${count(a,'best')+count(a,'good')}</td><td>${count(a,'inacc')}</td><td>${count(a,'mistake')}</td><td>${count(a,'blunder')}</td></tr>`;
+  const row=(name,a)=>`<tr><th>${name}</th><td>${avg(a)}%</td><td>${count(a,'best')+count(a,'excellent')+count(a,'good')}</td><td>${count(a,'inacc')}</td><td>${count(a,'mistake')}</td><td>${count(a,'blunder')}</td></tr>`;
   const item=(x,i,kind)=>`<li>${x.k!=null?`<button class="jump" data-k="${x.k}">${esc(x.t)}</button>`:esc(x.t)}${x.why?`<span class="whyl" id="${kind}${i}"></span>`:''}</li>`;
   $('#rv').innerHTML=`
-  <table class="sum"><thead><tr><th></th><th>Accuracy</th><th>Good</th><th>?!</th><th>?</th><th>??</th></tr></thead>
+  <table class="sum"><thead><tr><th></th><th>Accuracy</th><th>Good</th><th>${ico('inacc')}</th><th>${ico('mistake')}</th><th>${ico('blunder')}</th></tr></thead>
   <tbody>${row('You',mine)}${row(esc(opName),theirs)}</tbody></table>
-  <p class="ctx">Good = best or good moves. ?! inaccuracy, ? mistake, ?? blunder.</p>
+  <p class="ctx">Good = best, excellent or good moves. ${ico('inacc')} inaccuracy, ${ico('mistake')} mistake, ${ico('blunder')} blunder.</p>
   <h2>Who was ahead</h2>
   <svg id="graph" class="graph" role="img" aria-label="Graph of who was ahead during the game"></svg>
-  <p class="ctx">Up means White is ahead, down means Black. Red dots are your mistakes. Tap the graph to jump there.</p>
+  <p class="ctx">Up means White is ahead, down means Black. Dots mark slips: big ones are yours, small ones are ${esc(opName)}’s. Tap the graph to jump there.</p>
   <h2>What went well</h2><ul class="hl good">${good.map((x,i)=>item(x,i,'g')).join('')||'<li>Keep playing. Every game teaches something!</li>'}</ul>
   <h2>What to work on</h2><ul class="hl work">${work.map((x,i)=>item(x,i,'w')).join('')}</ul>
   <h2 id="steph">Step through the game</h2>
-  ${BOARD}
-  <div class="vnav"><button id="v0" aria-label="Start">⏮</button><button id="vp" aria-label="Previous move">◀</button><button id="vn" aria-label="Next move">▶</button><button id="ve" aria-label="End">⏭</button></div>
+  <div class="mcard" id="mcard"><span id="vico"></span><p id="vhead"></p><span class="chip" id="veval"></span>
+    <div class="mbody"><p id="vtxt" class="vtxt"></p><p id="vwhy" class="vtxt"></p></div></div>
+  <div class="bwrap ev"><div id="evbar" aria-hidden="true"><i></i></div><div id="ranks" aria-hidden="true"></div><div id="board" role="grid" aria-label="Chess board"></div><span></span><span></span><div id="files" aria-hidden="true"></div></div>
+  <div class="vnav5"><button id="v0" aria-label="Start">⏮</button><button id="vp" aria-label="Previous move">◀</button><button id="vplay" class="playb">Play</button><button id="vn" aria-label="Next move">▶</button><button id="ve" aria-label="End">⏭</button></div>
+  <button class="wide" id="vmis">Next mistake →</button>
   <p class="ctx">Tip: tap any piece to try your own move from the position shown.</p>
-  <p id="vtxt" class="vtxt"></p><p id="vwhy" class="vtxt"></p>
   <div id="tryBtns"></div>
   <div id="vbtn"></div>
   <div class="mlist" id="mlist"></div>`;
@@ -1142,7 +1185,7 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   // move list
   let ml='';
   for(let i=0;i<mv.length;i+=2){
-    const cell=x=>x?`<button class="mv ${x.cls}${x.mine?' me':''}" data-k="${x.k}">${esc(x.m.san)}<i>${MARK[x.cls]}</i></button>`:'<span></span>';
+    const cell=x=>x?`<button class="mv ${x.cls}${x.mine?' me':''}" data-k="${x.k}"><span>${fig(x.m.san)}</span>${['best','inacc','mistake','blunder'].includes(x.cls)?ico(x.cls):''}</button>`:'<span></span>';
     ml+=`<span class="mn">${mv[i].no}.</span>${cell(mv[i])}${cell(mv[i+1])}`;
   }
   $('#mlist').innerHTML=ml;
@@ -1150,10 +1193,21 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   // viewer
   let V={k:-1},tok=0,timer=null;
   const flip=me==='b';
-  const stop=()=>{clearTimeout(timer);timer=null};
+  let playing=false;
+  const stop=()=>{clearTimeout(timer);timer=null;if(playing){playing=false;$('#vplay').textContent='Play'}};
   const setTxt=(a,cls,b)=>{$('#vtxt').textContent=a;$('#vtxt').className='vtxt '+(cls||'');$('#vwhy').textContent=b||''};
+  // Card above the board: icon, "Qh5 is a blunder", score.
+  const setHead=(cls,html,score)=>{
+    $('#vico').innerHTML=cls?ico(cls):'';$('#vhead').innerHTML=html;$('#vhead').className=cls||'';
+    $('#veval').textContent=score==null?'':evalText(score);$('#veval').hidden=score==null;
+    if(score!=null)setBar(score);
+  };
+  // Eval bar: White's share, from the side at the bottom of the board.
+  const setBar=s=>{const w=50+50*wc(Math.max(-2000,Math.min(2000,Math.abs(s)>=9000?Math.sign(s)*2000:s)));$('#evbar i').style.height=(flip?100-w:w)+'%';$('#evbar').classList.toggle('flip',flip)};
+  const putBadge=(sq,cls)=>{const b=document.querySelector(`#board [data-sq="${sq}"]`);if(b)b.insertAdjacentHTML('beforeend',`<i class="badge ico ${cls}" aria-hidden="true">${ICON[cls]}</i>`)};
+  const rbase=(sel,arrows)=>{renderBoard(new Chess(V.base.fen),flip,V.base.marks,sel,null,arrows);if(V.base.badge&&!sel)putBadge(...V.base.badge)};
   const arrow=(u,color)=>u&&u!=='(none)'?{from:u.slice(0,2),to:u.slice(2,4),color}:null;
-  const paint=(fen,marks,arrows)=>{V.base={fen,marks:marks||{},arrows:arrows||[]};T.sel=null;T.tried=false;renderBoard(new Chess(fen),flip,V.base.marks,null,null,V.base.arrows)};
+  const paint=(fen,marks,arrows,badge)=>{V.base={fen,marks:marks||{},arrows:arrows||[],badge};T.sel=null;T.tried=false;rbase(null,V.base.arrows)};
   let T={sel:null,tried:false,busy:false,tok:0};
   const markList=()=>document.querySelectorAll('#mlist .mv').forEach(b=>b.classList.toggle('on',+b.dataset.k===V.k));
   function show(k){
@@ -1162,21 +1216,39 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     const x=mv[V.k],t=++tok;
     T.tok++;T.busy=false;
     $('#vbtn').innerHTML='';$('#tryBtns').innerHTML='';
+    const who=x?(x.mine?'You':them):'';
     if(!x){
       paint(fens[0]);
-      setTxt('Starting position. Tap ▶ to step through the game.');
-    }else if(x.cls==='best'||x.cls==='good'||!x.best){
-      paint(fens[x.k+1],{[x.m.from]:'last',[x.m.to]:'last'});
-      setTxt(`${label(x)} · ${x.mine?'You':them} played ${x.m.san}. ${LABEL[x.cls]}${x.cls==='best'?'!':'.'}`,'good');
+      setHead(null,'Starting position',sw[0]);
+      setTxt('Tap Play to watch the game, or “Next mistake” to jump to your slips.');
+    }else if(okMove(x)||!x.best){
+      paint(fens[x.k+1],{[x.m.from]:'mk-'+x.cls,[x.m.to]:'mk-'+x.cls},[],[x.m.to,x.cls]);
+      setHead(x.cls,`${fig(x.m.san)} ${HEAD[x.cls]}`,sw[x.k+1]);
+      setTxt(`Move ${x.no} · ${who} played ${x.m.san}.`);
+      // One-line reason for good moves too.
+      const g=x.k<20&&goodReason(fens[x.k],x.m);
+      if(g)$('#vwhy').textContent=x.mine?g:g.replace(/\byour\b/g,'their');
+      else whyMove(fens[x.k],x.uci,ev[x.k+1]&&ev[x.k+1].m<0?-ev[x.k+1].m:0,x.mine).then(w=>{
+        if(t!==tok)return;
+        if(/favorite move here\.$/.test(w))w=x.cls==='best'?'It’s the computer’s favorite move here.':'';
+        $('#vwhy').textContent=w;
+      });
     }else{
       // A weak move: show the position before it, the move played (red) and a better move (green).
       const bs=sanOf(fens[x.k],x.best);
-      paint(fens[x.k],{},[arrow(x.uci,'red'),arrow(x.best,'green')]);
-      setTxt(`${label(x)} · ${LABEL[x.cls]}${x.cls==='blunder'?'!':'.'} ${x.mine?'You':them} played ${x.m.san} (red arrow). The computer suggests ${bs} (green arrow).`,bad(x)?'bad':'');
+      paint(fens[x.k],{[x.m.from]:'mk-'+x.cls},[arrow(x.uci,'red'),arrow(x.best,'green')],[x.m.from,x.cls]);
+      setHead(x.cls,`${fig(x.m.san)} ${HEAD[x.cls]}`,sw[x.k+1]);
+      setTxt(`Move ${x.no} · ${who} played ${x.m.san} (red arrow). Better was ${bs} (green arrow).`);
       whyMove(fens[x.k],x.best,ev[x.k].m>0?ev[x.k].m:0,x.mine).then(w=>{if(t===tok)$('#vwhy').textContent=`Why ${bs}: ${w}`});
-      $('#vbtn').innerHTML=`<div class="btns"><button id="lbad">▶ ${x.mine?`Why ${esc(x.m.san)} was bad`:`How to punish ${esc(x.m.san)}`}</button><button id="lgood">▶ Why ${esc(bs)} works</button></div>`;
+      $('#vbtn').innerHTML=`<div class="btns">${x.mine?'<button id="lretry">↻ Retry this move</button>':''}<button id="lbad">▶ ${x.mine?`Why ${esc(x.m.san)} was bad`:`How to punish ${esc(x.m.san)}`}</button><button id="lgood">▶ Why ${esc(bs)} works</button></div>`;
       $('#lbad').onclick=()=>playLine(x,false);
       $('#lgood').onclick=()=>playLine(x,true);
+      if($('#lretry'))$('#lretry').onclick=()=>{
+        stop();T.tok++;
+        paint(fens[x.k],{},[]);
+        setHead(x.cls,`Find something better than ${fig(x.m.san)}`,null);
+        setTxt('Tap a piece, then where it should go. The computer will rate your move.');
+      };
     }
     markList();drawGraph();
   }
@@ -1188,25 +1260,25 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   function tapReview(sq){
     if(T.busy||!V.base)return;
     stop();
-    if(T.tried){T.tried=false;T.sel=null;renderBoard(new Chess(V.base.fen),flip,V.base.marks,null,null,V.base.arrows)}
+    if(T.tried){T.tried=false;T.sel=null;rbase(null,V.base.arrows)}
     const c=new Chess(V.base.fen);
     if(T.sel&&c.moves({square:T.sel,verbose:true}).some(m=>m.to===sq))return tryIdea(T.sel,sq);
     const pc=c.get(sq);
     T.sel=pc&&pc.color===c.turn()&&T.sel!==sq?sq:null;
-    renderBoard(c,flip,V.base.marks,T.sel,null,T.sel?[]:V.base.arrows);
+    rbase(T.sel,T.sel?[]:V.base.arrows);
   }
   async function tryIdea(from,to){
     const base=V.base.fen,c=new Chess(base),m=c.move({from,to,promotion:'q'}),uci=from+to+(m.promotion||''),t=++T.tok;
     T.sel=null;T.tried=true;T.busy=true;
     renderBoard(c,flip,{[from]:'last',[to]:'last'},null,null,[arrow(uci,'orange')]);
-    setTxt(`Your idea: ${m.san}. Thinking…`);
+    setHead(null,`Your idea: ${fig(m.san)}`,null);setTxt('Thinking…');
     const a={...await evalC(base)};
     const z=c.in_checkmate()?{s:-10000,m:0,best:null}:await evalPos(c.fen(),DEPTH).then(r=>({s:r.score,m:r.mate,best:r.best}));
     if(t!==T.tok||!T.tried){T.busy=false;return}
     let best=a.best,exact=best&&best.slice(0,4)===uci.slice(0,4),drop=wc(a.score)-wc(-z.s);
     if(!exact&&drop>=0.1&&!c.in_checkmate()){
       // Looks weak: check again more deeply before saying so.
-      setTxt(`Your idea: ${m.san}. Thinking harder…`);
+      setTxt('Checking more deeply…');
       const A=await evalPos(base,DEEP),Z=await evalPos(c.fen(),DEEP);
       if(t!==T.tok||!T.tried){T.busy=false;return}
       a.score=A.score;a.mate=A.mate;a.best=best=A.best;z.s=Z.score;z.m=Z.mate;z.best=Z.best;
@@ -1218,17 +1290,16 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     const replier=colorName(c.turn());
     const arrows=[arrow(uci,'orange')];
     if(z.best&&z.best!=='(none)')arrows.push(arrow(z.best,'blue'));
-    renderBoard(c,flip,{[from]:'last',[to]:'last'},null,null,arrows);
+    renderBoard(c,flip,{[from]:'mk-'+cls,[to]:'mk-'+cls},null,null,arrows);putBadge(to,cls);
+    setHead(cls,`Your idea ${fig(m.san)} ${c.in_checkmate()?'is checkmate!':HEAD[cls]}`,c.in_checkmate()?(c.turn()==='w'?-10000:10000):(c.turn()==='w'?z.s:-z.s));
     const bs=best?sanOf(base,best):'';
-    let head=`Your idea ${m.san}: ${LABEL[cls]}${cls==='best'||cls==='blunder'?'!':'.'}`;
-    if(c.in_checkmate())head=`Your idea ${m.san}: checkmate!`;
-    else if(cls!=='best'&&bs)head+=` The computer prefers ${bs}.`;
+    const head=!c.in_checkmate()&&cls!=='best'&&bs?`The computer prefers ${bs}.`:'';
     const good=cls==='best'||cls==='good';
     setTxt(head,good?'good':cls==='inacc'?'':'bad','');
     let btns='<button id="tback">Back</button>';
     if(cls!=='best'&&bs)btns=`<button id="tbest">Show ${esc(bs)}</button>`+btns;
     $('#tryBtns').innerHTML=`<div class="btns">${btns}</div>`;
-    $('#tback').onclick=()=>{T.tried=false;renderBoard(new Chess(V.base.fen),flip,V.base.marks,null,null,V.base.arrows);setTxt('Tap a piece to try another idea.');$('#tryBtns').innerHTML=''};
+    $('#tback').onclick=()=>{T.tried=false;rbase(null,V.base.arrows);setTxt('Tap a piece to try another idea.');$('#tryBtns').innerHTML=''};
     if($('#tbest'))$('#tbest').onclick=()=>{
       renderBoard(new Chess(base),flip,{},null,null,[arrow(uci,'orange'),arrow(best,'green')]);
       setTxt(`Orange: your idea ${m.san}. Green: the computer’s move ${bs}.`,'','');
@@ -1293,7 +1364,8 @@ function renderReview(p,g,hist,fens,ev,me,opName){
       else if(p.check)tag=', check.';
       else tag='.';
       const lineTxt=plies.map((q,j)=>j===i-1?`<b>${esc(q.m.san)}</b>`:esc(q.m.san)).join(' → ');
-      setTxt(`Step ${i} of ${plies.length}: ${mineMove?'You play':them+' plays'} ${p.m.san}${tag}`,mineMove?'':'bad',
+      setHead(null,`Playing it out: step ${i} of ${plies.length}`,null);
+      setTxt(` ${mineMove?'You play':them+' plays'} ${p.m.san}${tag}`,mineMove?'':'bad',
         i===2&&reason?reason:i===plies.length?result:'');
       $('#lineTxt').innerHTML=lineTxt;
       $('#lp').disabled=i<=1;$('#ln').disabled=i>=plies.length;
@@ -1307,6 +1379,15 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     auto(1);
   }
   $('#v0').onclick=()=>show(-1);$('#vp').onclick=()=>show(V.k-1);$('#vn').onclick=()=>show(V.k+1);$('#ve').onclick=()=>show(mv.length-1);
+  const playStep=()=>{
+    if(V.k>=mv.length-1){stop();return}
+    show(V.k+1);playing=true;$('#vplay').textContent='Pause';
+    timer=setTimeout(playStep,1400);
+  };
+  $('#vplay').onclick=()=>{if(playing)stop();else{if(V.k>=mv.length-1)show(-1);playStep()}};
+  const slips=mv.filter(x=>x.mine&&['inacc','mistake','blunder'].includes(x.cls));
+  if(!slips.length){$('#vmis').disabled=true;$('#vmis').textContent='No mistakes to jump to'}
+  $('#vmis').onclick=()=>{const n=slips.find(x=>x.k>V.k)||slips[0];if(n)show(n.k)};
   $('#mlist').onclick=e=>{const b=e.target.closest('.mv');if(b)show(+b.dataset.k)};
   const jumpTo=k=>{show(k);$('#steph').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})};
   document.querySelectorAll('.jump').forEach(b=>b.onclick=()=>jumpTo(+b.dataset.k));
@@ -1317,7 +1398,8 @@ function renderReview(p,g,hist,fens,ev,me,opName){
     const W=svg.clientWidth||320,H=120,n=sw.length-1||1;
     const X=k=>k/n*W,Y=s=>H/2-wc(s)*(H/2-4);
     const pts=sw.map((s,k)=>`${X(k).toFixed(1)},${Y(s).toFixed(1)}`).join(' ');
-    const dots=mv.filter(x=>x.mine&&bad(x)).map(x=>`<circle cx="${X(x.k+1)}" cy="${Y(sw[x.k+1])}" r="5" fill="#ff5a3d" stroke="#fff" stroke-width="1.5"/>`).join('');
+    const DOT={inacc:'#e9b52f',mistake:'#ff8a2a',blunder:'#f0433a',best:'#1fae6f'};
+    const dots=mv.filter(x=>DOT[x.cls]&&(x.cls!=='best'||x.mine)).map(x=>`<circle cx="${X(x.k+1)}" cy="${Y(sw[x.k+1])}" r="${x.mine?(x.cls==='best'?3.5:5.5):3.5}" fill="${DOT[x.cls]}" stroke="${x.mine?'#fff':'#0b0e13'}" stroke-width="${x.mine?1.5:1}"/>`).join('');
     const cur=V.k>=0?`<line x1="${X(V.k+1)}" x2="${X(V.k+1)}" y1="0" y2="${H}" stroke="#ff7a3d" stroke-width="2"/>`:'';
     svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
     svg.innerHTML=`<rect width="${W}" height="${H}" fill="#0b0e13"/><polygon points="0,${H} ${pts} ${W},${H}" fill="#eef1f6"/><line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="#5a6a80" stroke-dasharray="4 4"/>${cur}${dots}`;

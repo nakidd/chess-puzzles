@@ -154,11 +154,12 @@ nav button{min-height:44px;padding:6px 14px}
 .mcard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:12px}
 .mcard #vico:empty{display:none}
 .mcard #vico .ico{width:30px;height:30px;font-size:14px}
-#vhead{margin:0;font-family:Fredoka,sans-serif;font-weight:600;font-size:20px;line-height:1.15}
+#vhead{margin:0;font-family:Fredoka,sans-serif;font-weight:600;font-size:19px;line-height:1.15;height:2.3em;display:flex;align-items:center;overflow:hidden}
 #vhead.best,#vhead.excellent{color:#5fe0a0}#vhead.inacc{color:#f5cf5a}#vhead.mistake{color:#ffa25a}#vhead.blunder{color:#ff6d64}
 .chip{font:800 15px/1 Nunito,sans-serif;background:var(--ink);color:#10141b;border-radius:8px;padding:6px 8px;font-variant-numeric:tabular-nums}
 .chip[hidden]{display:none}
-.mbody{grid-column:1/-1}.mbody .vtxt{margin:4px 0 0}.mbody .vtxt:empty{display:none}
+/* Fixed height so the board below never jumps; long text scrolls inside. */
+.mbody{grid-column:1/-1;height:8.6em;overflow-y:auto;font-size:15px;line-height:1.43;overscroll-behavior:contain}.mbody .vtxt{margin:2px 0 0}.mbody .vtxt:empty{display:none}
 .bwrap.ev{grid-template-columns:12px 18px minmax(0,1fr);gap:12px 6px}
 #evbar{position:relative;background:#3a4150;border-radius:6px;overflow:hidden}
 #evbar i{position:absolute;left:0;right:0;bottom:0;height:50%;background:#f4f5f7;transition:height .35s}

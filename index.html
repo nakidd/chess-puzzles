@@ -59,7 +59,7 @@ nav button{min-height:44px;padding:6px 14px}
 .ctx{color:var(--mute);font-weight:700;font-size:15px;margin:0 0 2px}
 .turn{display:inline-block;width:16px;height:16px;border-radius:50%;vertical-align:-1px;margin-right:6px;border:2px solid var(--mute)}
 .turn.w{background:#fff}.turn.b{background:#111}
-#board{container-type:inline-size;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;box-shadow:0 0 0 6px #4a3220;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#board{position:relative;container-type:inline-size;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;box-shadow:0 0 0 6px #4a3220;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .sq{position:relative;border:0;border-radius:0;min-height:0;padding:0;background:var(--lt);display:grid;place-items:center;aspect-ratio:1}
 .sq.d{background:var(--dk)}
 .sq.last{box-shadow:inset 0 0 0 100vmax rgba(255,214,64,.38)}
@@ -108,6 +108,9 @@ nav button{min-height:44px;padding:6px 14px}
 .jump{all:unset;cursor:pointer;font-weight:700;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
 .jump:focus-visible{outline:3px solid var(--accent)}
 .whyl{display:block;color:var(--mute);margin-top:4px;font-size:15px}
+.arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+.line{font-weight:700;color:var(--mute);margin:8px 0 0;font-size:15px}
+.line b{color:var(--ink)}
 .vnav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .vtxt{font-weight:700;margin:10px 0 0}.vtxt.good{color:var(--good)}.vtxt.bad{color:var(--bad)}
 #vwhy{color:var(--mute)}
@@ -159,13 +162,14 @@ function engine(){
 // Score is in centipawns for the side to move. Mates become +-10000.
 function evalFen(fen,depth,onlyMove){
   const run=()=>new Promise(res=>{
-    const w=engine();let score=0,mate=null;
+    const w=engine();let score=0,mate=null,pv=[];
     w.onmessage=e=>{
       const l=String(e.data);
       if(l.startsWith('info')&&l.includes(' score ')){
         const m=l.match(/score (cp|mate) (-?\d+)/);
         if(m){if(m[1]==='cp'){score=+m[2];mate=null}else{mate=+m[2];score=mate>0?10000-mate:-10000-mate}}
-      }else if(l.startsWith('bestmove')){res({score,mate,best:l.split(' ')[1]})}
+        const q=l.match(/ pv (.+)$/);if(q)pv=q[1].trim().split(/\s+/);
+      }else if(l.startsWith('bestmove')){res({score,mate,best:l.split(' ')[1],pv})}
     };
     w.postMessage('position fen '+fen);
     w.postMessage('go depth '+depth+(onlyMove?' searchmoves '+onlyMove:''));
@@ -381,8 +385,23 @@ function puzzleView(p,pz,left,replay){
   draw();
 }
 
-// Draws any position into #board, with row/column labels.
-function renderBoard(c,flip,marks,sel,extra){
+const ACOL={red:'#e8402a',green:'#36c23a',blue:'#2f8fff',orange:'#ff9a1f'};
+function arrowsSVG(list,flip){
+  const pos=sq=>{const f=sq.charCodeAt(0)-97,r=+sq[1];return[(flip?7-f:f)+.5,(flip?r-1:8-r)+.5]};
+  const defs=Object.entries(ACOL).map(([n,c])=>`<marker id="ah-${n}" viewBox="0 0 10 10" refX="3" refY="5" markerWidth="3.6" markerHeight="3.6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`).join('');
+  const body=list.filter(Boolean).map(a=>{
+    const [x1,y1]=pos(a.from),[x2,y2]=pos(a.to),dx=x2-x1,dy=y2-y1;
+    // Knight moves get an L: two squares along the long side, then one square across.
+    const knight=Math.abs(dx)*Math.abs(dy)===2;
+    const [cx,cy]=knight?(Math.abs(dx)===2?[x2,y1]:[x1,y2]):[x1,y1];
+    const lx=x2-cx,ly=y2-cy,d=Math.hypot(lx,ly)||1,ex=x2-lx/d*.45,ey=y2-ly/d*.45;
+    const path=knight?`M${x1} ${y1} L${cx} ${cy} L${ex.toFixed(3)} ${ey.toFixed(3)}`:`M${x1} ${y1} L${ex.toFixed(3)} ${ey.toFixed(3)}`;
+    return`<path d="${path}" fill="none" stroke="${ACOL[a.color]}" stroke-width=".22" stroke-linecap="round" stroke-linejoin="round" opacity=".92" marker-end="url(#ah-${a.color})"/>`;
+  }).join('');
+  return`<svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"><defs>${defs}</defs>${body}</svg>`;
+}
+// Draws any position into #board, with row/column labels and optional arrows.
+function renderBoard(c,flip,marks,sel,extra,arrows){
   const F='abcdefgh',moves=sel?c.moves({square:sel,verbose:true}):[];
   let h='';
   for(let r=0;r<8;r++)for(let f=0;f<8;f++){
@@ -395,7 +414,7 @@ function renderBoard(c,flip,marks,sel,extra){
     const name=pc?`${sq}, ${pc.color==='w'?'white':'black'} ${NAMES[pc.type]}`:sq;
     h+=`<button class="${cls.join(' ')}" data-sq="${sq}" aria-label="${name}">${pc?`<span class="pc ${pc.color}">${GLYPH[pc.type]}︎</span>`:''}</button>`;
   }
-  $('#board').innerHTML=h;
+  $('#board').innerHTML=h+(arrows&&arrows.some(Boolean)?arrowsSVG(arrows,flip):'');
   const idx=[0,1,2,3,4,5,6,7];
   $('#ranks').innerHTML=idx.map(i=>`<span>${flip?i+1:8-i}</span>`).join('');
   $('#files').innerHTML=idx.map(i=>`<span>${F[flip?7-i:i]}</span>`).join('');
@@ -821,7 +840,9 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   <h2 id="steph">Step through the game</h2>
   ${BOARD}
   <div class="vnav"><button id="v0" aria-label="Start">⏮</button><button id="vp" aria-label="Previous move">◀</button><button id="vn" aria-label="Next move">▶</button><button id="ve" aria-label="End">⏭</button></div>
+  <p class="ctx">Tip: tap any piece to try your own move from the position shown.</p>
   <p id="vtxt" class="vtxt"></p><p id="vwhy" class="vtxt"></p>
+  <div id="tryBtns"></div>
   <div id="vbtn"></div>
   <div class="mlist" id="mlist"></div>`;
 
@@ -837,39 +858,163 @@ function renderReview(p,g,hist,fens,ev,me,opName){
   $('#mlist').innerHTML=ml;
 
   // viewer
-  let V={k:-1,better:false},tok=0;
+  let V={k:-1},tok=0,timer=null;
   const flip=me==='b';
-  function show(k,better){
-    V={k:Math.max(-1,Math.min(mv.length-1,k)),better:!!better};
+  const stop=()=>{clearTimeout(timer);timer=null};
+  const setTxt=(a,cls,b)=>{$('#vtxt').textContent=a;$('#vtxt').className='vtxt '+(cls||'');$('#vwhy').textContent=b||''};
+  const arrow=(u,color)=>u&&u!=='(none)'?{from:u.slice(0,2),to:u.slice(2,4),color}:null;
+  const paint=(fen,marks,arrows)=>{V.base={fen,marks:marks||{},arrows:arrows||[]};T.sel=null;T.tried=false;renderBoard(new Chess(fen),flip,V.base.marks,null,null,V.base.arrows)};
+  let T={sel:null,tried:false,busy:false,tok:0};
+  const markList=()=>document.querySelectorAll('#mlist .mv').forEach(b=>b.classList.toggle('on',+b.dataset.k===V.k));
+  function show(k){
+    stop();
+    V={k:Math.max(-1,Math.min(mv.length-1,k))};
     const x=mv[V.k],t=++tok;
-    $('#vwhy').textContent='';$('#vbtn').innerHTML='';
-    if(!x){renderBoard(new Chess(fens[0]),flip,{},null);$('#vtxt').textContent='Starting position. Tap ▶ to step through the game.';$('#vtxt').className='vtxt'}
-    else if(V.better){
-      const c=new Chess(fens[x.k]),bm=c.move(toMove(x.best));
-      renderBoard(c,flip,{[bm.from]:'hint',[bm.to]:'hint'},null);
-      $('#vtxt').textContent=`Better than ${x.m.san} was ${bm.san} (blue).`;$('#vtxt').className='vtxt';
-      whyMove(fens[x.k],x.best,ev[x.k].m>0?ev[x.k].m:0,x.mine).then(w=>{if(t===tok)$('#vwhy').textContent=w});
-      $('#vbtn').innerHTML='<button id="back2">Back to the game move</button>';$('#back2').onclick=()=>show(V.k,false);
+    T.tok++;T.busy=false;
+    $('#vbtn').innerHTML='';$('#tryBtns').innerHTML='';
+    if(!x){
+      paint(fens[0]);
+      setTxt('Starting position. Tap ▶ to step through the game.');
+    }else if(x.cls==='best'||x.cls==='good'||!x.best){
+      paint(fens[x.k+1],{[x.m.from]:'last',[x.m.to]:'last'});
+      setTxt(`${label(x)} · ${x.mine?'You':them} played ${x.m.san}. ${LABEL[x.cls]}${x.cls==='best'?'!':'.'}`,'good');
     }else{
-      const c=new Chess(fens[x.k+1]),cls=bad(x)?'no':'last';
-      renderBoard(c,flip,{[x.m.from]:cls,[x.m.to]:cls},null);
-      const who=x.mine?'You played':`${them} played`;
-      $('#vtxt').textContent=`${label(x)} · ${who} ${x.m.san}. ${LABEL[x.cls]}${x.cls==='best'?'!':'.'}`;
-      $('#vtxt').className='vtxt '+(x.cls==='best'||x.cls==='good'?'good':bad(x)?'bad':'');
-      if(x.cls!=='best'&&x.cls!=='good'&&x.best){
-        $('#vbtn').innerHTML=`<button id="better">Show better move (${esc(sanOf(fens[x.k],x.best))})</button>`;
-        $('#better').onclick=()=>show(V.k,true);
-      }
-      if(bad(x)){
-        const n=ev[x.k+1];
-        if(n&&n.b&&n.b!=='(none)'){
-          const pre=x.mine?`${them} could answer ${sanOf(fens[x.k+1],n.b)}. `:`You could punish it with ${sanOf(fens[x.k+1],n.b)}. `;
-          whyMove(fens[x.k+1],n.b,n.m>0?n.m:0,!x.mine).then(w=>{if(t===tok)$('#vwhy').textContent=pre+w});
-        }
-      }
+      // A weak move: show the position before it, the move played (red) and a better move (green).
+      const bs=sanOf(fens[x.k],x.best);
+      paint(fens[x.k],{},[arrow(x.uci,'red'),arrow(x.best,'green')]);
+      setTxt(`${label(x)} · ${LABEL[x.cls]}${x.cls==='blunder'?'!':'.'} ${x.mine?'You':them} played ${x.m.san} (red arrow). The computer suggests ${bs} (green arrow).`,bad(x)?'bad':'');
+      whyMove(fens[x.k],x.best,ev[x.k].m>0?ev[x.k].m:0,x.mine).then(w=>{if(t===tok)$('#vwhy').textContent=`Why ${bs}: ${w}`});
+      $('#vbtn').innerHTML=`<div class="btns"><button id="lbad">▶ ${x.mine?`Why ${esc(x.m.san)} was bad`:`How to punish ${esc(x.m.san)}`}</button><button id="lgood">▶ Why ${esc(bs)} works</button></div>`;
+      $('#lbad').onclick=()=>playLine(x,false);
+      $('#lgood').onclick=()=>playLine(x,true);
     }
-    document.querySelectorAll('#mlist .mv').forEach(b=>b.classList.toggle('on',+b.dataset.k===V.k));
-    drawGraph();
+    markList();drawGraph();
+  }
+
+  // Try your own idea: tap a piece, then a square, from whatever position is showing.
+  const evCache=new Map();
+  const evalC=f=>evCache.has(f)?evCache.get(f):(evCache.set(f,evalPos(f,DEPTH)),evCache.get(f));
+  const colorName=c=>c==='w'?'White':'Black';
+  function tapReview(sq){
+    if(T.busy||!V.base)return;
+    stop();
+    if(T.tried){T.tried=false;T.sel=null;renderBoard(new Chess(V.base.fen),flip,V.base.marks,null,null,V.base.arrows)}
+    const c=new Chess(V.base.fen);
+    if(T.sel&&c.moves({square:T.sel,verbose:true}).some(m=>m.to===sq))return tryIdea(T.sel,sq);
+    const pc=c.get(sq);
+    T.sel=pc&&pc.color===c.turn()&&T.sel!==sq?sq:null;
+    renderBoard(c,flip,V.base.marks,T.sel,null,T.sel?[]:V.base.arrows);
+  }
+  async function tryIdea(from,to){
+    const base=V.base.fen,c=new Chess(base),m=c.move({from,to,promotion:'q'}),uci=from+to+(m.promotion||''),t=++T.tok;
+    T.sel=null;T.tried=true;T.busy=true;
+    renderBoard(c,flip,{[from]:'last',[to]:'last'},null,null,[arrow(uci,'orange')]);
+    setTxt(`Your idea: ${m.san}. Thinking…`);
+    const a={...await evalC(base)};
+    const z=c.in_checkmate()?{s:-10000,m:0,best:null}:await evalPos(c.fen(),DEPTH).then(r=>({s:r.score,m:r.mate,best:r.best}));
+    if(t!==T.tok||!T.tried){T.busy=false;return}
+    let best=a.best,exact=best&&best.slice(0,4)===uci.slice(0,4),drop=wc(a.score)-wc(-z.s);
+    if(!exact&&drop>=0.1&&!c.in_checkmate()){
+      // Looks weak: check again more deeply before saying so.
+      setTxt(`Your idea: ${m.san}. Thinking harder…`);
+      const A=await evalPos(base,DEEP),Z=await evalPos(c.fen(),DEEP);
+      if(t!==T.tok||!T.tried){T.busy=false;return}
+      a.score=A.score;a.mate=A.mate;a.best=best=A.best;z.s=Z.score;z.m=Z.mate;z.best=Z.best;
+      exact=best&&best.slice(0,4)===uci.slice(0,4);drop=wc(A.score)-wc(-Z.score);
+    }
+    T.busy=false;
+    let cls=exact?'best':drop>=0.3?'blunder':drop>=0.2?'mistake':drop>=0.1?'inacc':'good';
+    if(c.in_checkmate())cls='best';
+    const replier=colorName(c.turn());
+    const arrows=[arrow(uci,'orange')];
+    if(z.best&&z.best!=='(none)')arrows.push(arrow(z.best,'blue'));
+    renderBoard(c,flip,{[from]:'last',[to]:'last'},null,null,arrows);
+    const bs=best?sanOf(base,best):'';
+    let head=`Your idea ${m.san}: ${LABEL[cls]}${cls==='best'||cls==='blunder'?'!':'.'}`;
+    if(c.in_checkmate())head=`Your idea ${m.san}: checkmate!`;
+    else if(cls!=='best'&&bs)head+=` The computer prefers ${bs}.`;
+    const good=cls==='best'||cls==='good';
+    setTxt(head,good?'good':cls==='inacc'?'':'bad','');
+    let btns='<button id="tback">Back</button>';
+    if(cls!=='best'&&bs)btns=`<button id="tbest">Show ${esc(bs)}</button>`+btns;
+    $('#tryBtns').innerHTML=`<div class="btns">${btns}</div>`;
+    $('#tback').onclick=()=>{T.tried=false;renderBoard(new Chess(V.base.fen),flip,V.base.marks,null,null,V.base.arrows);setTxt('Tap a piece to try another idea.');$('#tryBtns').innerHTML=''};
+    if($('#tbest'))$('#tbest').onclick=()=>{
+      renderBoard(new Chess(base),flip,{},null,null,[arrow(uci,'orange'),arrow(best,'green')]);
+      setTxt(`Orange: your idea ${m.san}. Green: the computer’s move ${bs}.`,'','');
+      whyMove(base,best,a.mate>0?a.mate:0,true).then(w=>{if(t===T.tok)$('#vwhy').textContent=`Why ${bs}: ${w}`});
+    };
+    if(c.in_checkmate())return;
+    let why=await whyMove(base,uci,0,true);
+    if(t!==T.tok||!T.tried)return;
+    let text=good?why:'';
+    if(z.best&&z.best!=='(none)'&&!good){
+      const rw=await whyMove(c.fen(),z.best,z.m>0?z.m:0,false);
+      if(t!==T.tok||!T.tried)return;
+      text=`${replier} would answer ${sanOf(c.fen(),z.best)} (blue arrow). ${rw}`;
+    }
+    $('#vwhy').textContent=text;
+  }
+  $('#board').onclick=e=>{const b=e.target.closest('.sq');if(b)tapReview(b.dataset.sq)};
+
+  // Plays out what happens after a move: the move, then the engine's best follow-up.
+  const mat=(fen,col)=>{let n=0;for(const ch of fen.split(' ')[0]){const l=ch.toLowerCase();if(VAL[l]&&l!=='k'&&(ch===l)===(col==='b'))n+=VAL[l]}return n};
+  const pts=n=>n===1?'a pawn':`${n} points of pieces`;
+  async function playLine(x,better){
+    stop();
+    const t=++tok,start=fens[x.k],first=better?x.best:x.uci;
+    const c=new Chess(start);
+    if(!c.move(toMove(first)))return;
+    $('#vbtn').innerHTML='<p class="line">Working out what happens next…</p>';
+    const r=await evalPos(c.fen(),12);
+    if(t!==tok)return;
+    const cc=new Chess(start),plies=[];
+    for(const u of [first,...(r.pv||[]).slice(0,5)]){
+      const before=cc.fen(),m=cc.move(toMove(u));
+      if(!m)break;
+      plies.push({m,before,fen:cc.fen(),mate:cc.in_checkmate(),check:cc.in_check()});
+      if(cc.game_over())break;
+    }
+    // reason for the first answer
+    let reason='';
+    if(plies[1]){
+      const p1=plies[1];
+      whyMove(p1.before,p1.m.from+p1.m.to+(p1.m.promotion||''),0,p1.m.color===me).then(w=>{reason=w;if(t===tok&&L.i===2)step(2,true)});
+    }
+    const d0=mat(start,me)-mat(start,me==='w'?'b':'w');
+    const end=plies[plies.length-1],d1=mat(end.fen,me)-mat(end.fen,me==='w'?'b':'w'),change=d1-d0;
+    const sideAfter=c.turn(),meScore=sideAfter===me?r.score:-r.score;
+    let result;
+    if(end.mate)result=end.m.color===me?'Result: you checkmate them!':'Result: they checkmate you.';
+    else if(change<=-1)result=`Result: you end up losing ${pts(-change)}.`;
+    else if(change>=1)result=`Result: you end up winning ${pts(change)}.`;
+    else result=`Result: the pieces stay even, and ${meScore>=100?'your position is better':meScore<=-100?'your position is worse':'it’s about equal'}.`;
+    if(Math.abs(change)>1&&!end.mate)result+=' (Pawn 1, knight or bishop 3, rook 5, queen 9.)';
+    const L={i:0};
+    function step(i,keep){
+      L.i=i;T.tok++;T.busy=false;$('#tryBtns').innerHTML='';
+      if(!keep){stop()}
+      const p=plies[i-1],mineMove=p.m.color===me;
+      const marks={[p.m.from]:'last',[p.m.to]:'last'};
+      paint(p.fen,marks,[arrow(p.m.from+p.m.to,mineMove?'orange':'blue')]);
+      let tag='';
+      if(p.mate)tag='. Checkmate!';
+      else if(p.m.captured)tag=`, taking ${mineMove?'their':'your'} ${NAMES[p.m.captured]}${p.check?' with check':''}.`;
+      else if(p.check)tag=', check.';
+      else tag='.';
+      const lineTxt=plies.map((q,j)=>j===i-1?`<b>${esc(q.m.san)}</b>`:esc(q.m.san)).join(' → ');
+      setTxt(`Step ${i} of ${plies.length}: ${mineMove?'You play':them+' plays'} ${p.m.san}${tag}`,mineMove?'':'bad',
+        i===2&&reason?reason:i===plies.length?result:'');
+      $('#lineTxt').innerHTML=lineTxt;
+      $('#lp').disabled=i<=1;$('#ln').disabled=i>=plies.length;
+    }
+    $('#vbtn').innerHTML=`<p class="line" id="lineTxt"></p>
+      <p class="ctx">Orange arrows are your moves, blue arrows are ${them}’s.</p>
+      <div class="vnav"><button id="lp" aria-label="Previous step">◀</button><button id="ln" aria-label="Next step">▶</button><button id="lr">Replay</button><button id="lx">Back</button></div>`;
+    const auto=i=>{step(i,true);if(i<plies.length)timer=setTimeout(()=>auto(i+1),1500)};
+    $('#lp').onclick=()=>step(L.i-1);$('#ln').onclick=()=>step(L.i+1);
+    $('#lr').onclick=()=>{stop();auto(1)};$('#lx').onclick=()=>show(V.k);
+    auto(1);
   }
   $('#v0').onclick=()=>show(-1);$('#vp').onclick=()=>show(V.k-1);$('#vn').onclick=()=>show(V.k+1);$('#ve').onclick=()=>show(mv.length-1);
   $('#mlist').onclick=e=>{const b=e.target.closest('.mv');if(b)show(+b.dataset.k)};

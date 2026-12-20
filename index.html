@@ -181,6 +181,13 @@ nav button{min-height:44px;padding:6px 14px}
 .rmq{flex:1 1 200px;font-weight:700}
 .rmbtns{display:flex;gap:8px}
 #edit{justify-self:start}
+.engine{margin-top:30px;padding-top:18px;border-top:1px solid var(--line)}
+.elabel{font-weight:800;margin-bottom:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--deep);border:1px solid var(--line);border-radius:16px;padding:5px}
+.seg button{border:0;background:transparent;border-radius:12px;min-height:54px;line-height:1.2}
+.seg button small{display:block;font-size:12px;color:var(--mute);font-weight:700}
+.seg button.on{background:linear-gradient(180deg,var(--accent2),var(--accent));color:#24110a}
+.seg button.on small{color:#4a2410}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -192,8 +199,8 @@ nav button{min-height:44px;padding:6px 14px}
 const SF_URL='https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js';
 const API='https://api.chess.com/pub/player/';
 const KEY='better-move-v1';
-const DEPTH=10;          // quick engine search depth per position
-const DEEP=15;           // deeper second look at each possible puzzle
+let DEPTH=12;            // quick engine search depth per position (set per engine below)
+let DEEP=16;             // deeper second look at each possible puzzle
 const MAX_GAMES=8;       // games checked per tap of "Check my latest games"
 const NAMES={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
 const GLYPH={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
@@ -209,19 +216,47 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const stats=p=>{const solved=p.puzzles.filter(z=>z.state==='solved').length;return{solved,todo:p.puzzles.length-solved}};
 
 /* ---------- chess engine (Stockfish, runs on the phone) ---------- */
-let worker=null,queue=Promise.resolve();
+// Strong: Stockfish 19 lite (WebAssembly, hosted with this app). Fast: Stockfish 10 (older, works everywhere).
+const ENGINES={
+  strong:{name:'New',full:'Stockfish 19',depth:12,deep:16,make:()=>new Worker('engine/stockfish-19-lite-single.js')},
+  fast:{name:'Classic',full:'Stockfish 10',depth:10,deep:15,make:()=>new Worker(URL.createObjectURL(new Blob([`importScripts('${SF_URL}')`],{type:'text/javascript'})))}
+};
+const engKind=()=>S.engine==='fast'?'fast':'strong';
+const setDepths=()=>{DEPTH=ENGINES[engKind()].depth;DEEP=ENGINES[engKind()].deep};
+setDepths();
+let worker=null,ready=null,queue=Promise.resolve();
 function engine(){
   if(!worker){
-    const blob=new Blob([`importScripts('${SF_URL}')`],{type:'text/javascript'});
-    worker=new Worker(URL.createObjectURL(blob));
-    worker.postMessage('uci');
+    const kind=engKind();
+    let w=null;
+    try{w=ENGINES[kind].make()}catch(e){}
+    worker=w;
+    ready=new Promise(res=>{
+      if(!w)return res(false);
+      const t=setTimeout(()=>res(false),20000);
+      w.onmessage=e=>{if(String(e.data).startsWith('uciok')){clearTimeout(t);res(true)}};
+      w.onerror=()=>{clearTimeout(t);res(false)};
+      w.postMessage('uci');
+    }).then(ok=>{
+      if(ok||kind==='fast')return worker;
+      // The strong engine couldn't start on this phone: switch to the fast one.
+      try{w&&w.terminate()}catch(e){}
+      S.engine='fast';S.engineFailed=true;save();worker=null;setDepths();
+      return engine();
+    });
   }
-  return worker;
+  return ready;
+}
+function setEngine(kind){
+  if(kind===engKind()&&S.engine)return;
+  S.engine=kind;if(kind==='strong')delete S.engineFailed;save();
+  try{worker&&worker.terminate()}catch(e){}
+  worker=null;ready=null;queue=Promise.resolve();setDepths();
 }
 // Score is in centipawns for the side to move. Mates become +-10000.
 function evalFen(fen,depth,onlyMove){
-  const run=()=>new Promise(res=>{
-    const w=engine();let score=0,mate=null,pv=[];
+  const run=async()=>{const w=await engine();return new Promise(res=>{
+    let score=0,mate=null,pv=[];
     w.onmessage=e=>{
       const l=String(e.data);
       if(l.startsWith('info')&&l.includes(' score ')){
@@ -232,7 +267,7 @@ function evalFen(fen,depth,onlyMove){
     };
     w.postMessage('position fen '+fen);
     w.postMessage('go depth '+depth+(onlyMove?' searchmoves '+onlyMove:''));
-  });
+  })};
   const p=queue.then(run);queue=p.catch(()=>{});return p;
 }
 // Evaluates a position, handling games that are already over.
@@ -327,7 +362,11 @@ function home(){
     ${ps.length?`<button class="link" id="edit">${editing?'Done':'Edit players'}</button>`:''}</section>
   <form id="add"><label for="newuser">Add a player (chess.com username)</label>
     <div class="row"><input id="newuser" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username">
-    <button class="primary" id="addbtn">Add</button></div><p class="err" id="adderr"></p></form>`;
+    <button class="primary" id="addbtn">Add</button></div><p class="err" id="adderr"></p></form>
+  <section class="engine"><p class="elabel">Chess engine on this phone</p>
+    <div class="seg" role="radiogroup" aria-label="Chess engine">${['strong','fast'].map(k=>`<button role="radio" aria-checked="${engKind()===k}" class="${engKind()===k?'on':''}" data-eng="${k}">${ENGINES[k].name}<small>${ENGINES[k].full}</small></button>`).join('')}</div>
+    <p class="ctx">${S.engineFailed?'The new engine couldn’t start on this phone, so Classic is being used. Updating the phone’s software may help.':'New is stronger and much faster. Classic is the older engine, for older phones. Both run on this phone: nothing is sent anywhere.'}</p></section>`;
+  app.querySelectorAll('[data-eng]').forEach(b=>b.onclick=()=>{if(scanning)return;setEngine(b.dataset.eng);home()});
   app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>playerView(b.dataset.u));
   if($('#edit'))$('#edit').onclick=()=>{editing=!editing;home()};
   app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{
@@ -1055,7 +1094,7 @@ async function gamesView(p){
   box.innerHTML=games.map((g,i)=>{
     const o=outcome(g,p.user),{op}=sides(g,p.user);
     return`<button class="game" data-i="${i}"><span class="gl"><b>vs ${esc(op.username)} (${esc(op.rating)})</b>
-      <small>${esc(shortDate(g.end_time))} · ${esc(g.time_class)}${R[g.url]?' · reviewed':''}</small></span>
+      <small>${esc(shortDate(g.end_time))} · ${esc(g.time_class)}${R[g.url]&&(R[g.url].eng||'fast')===engKind()?' · reviewed':''}</small></span>
       <span class="res ${o.cls}">${o.txt}</span></button>`;
   }).join('')||'<p class="empty">No games in the last two months.</p>';
   box.querySelectorAll('.game').forEach(b=>b.onclick=()=>reviewView(p,games[+b.dataset.i]));
@@ -1093,7 +1132,7 @@ async function reviewView(p,g){
   for(const m of hist){b.move(m.san);fens.push(b.fen())}
   const box=$('#rv');
   let data=R[g.url];
-  if(!data||data.v!==2||data.e.length!==fens.length){
+  if(!data||data.v!==2||data.e.length!==fens.length||(data.eng||'fast')!==engKind()){
     const e=[];
     for(let k=0;k<fens.length;k++){
       if(!box.isConnected)return;   // left the screen: stop
@@ -1118,7 +1157,7 @@ async function reviewView(p,g){
         e[k]={s:r.score,m:r.mate,b:r.best};
       }
     }
-    data=R[g.url]={e,t:Date.now(),v:2};
+    data=R[g.url]={e,t:Date.now(),v:2,eng:engKind()};
   }else data.t=Date.now();
   saveR();
   if(!box.isConnected)return;
@@ -1455,10 +1494,10 @@ const saveOC=()=>{
 const fkey=f=>f.split(' ').slice(0,4).join(' ');
 // Engine look at a position, remembered on this phone (openings repeat a lot).
 async function evalO(fen,depth){
-  const k=fkey(fen),h=OC[k];
-  if(h&&h.d>=depth)return h;
+  const k=fkey(fen),h=OC[k],e=engKind();
+  if(h&&h.d>=depth&&(h.e||'fast')===e)return h;
   const r=await evalPos(fen,depth);
-  return OC[k]={s:r.score,m:r.mate,b:r.best,d:depth};
+  return OC[k]={s:r.score,m:r.mate,b:r.best,d:depth,e};
 }
 const dropOf=(a,z)=>wc(a.s)-wc(-z.s);   // how much the mover's winning chances fell
 // A move that follows the opening rules (develop, castle, center pawn) only counts as weak if it loses a lot.
@@ -1620,7 +1659,7 @@ async function openingView(p,gp){
   const fenOf={};games.forEach(x=>x.fens.forEach(f=>fenOf[fkey(f)]=f));
   for(let i=0;i<todo.length;i++){
     if(!box.isConnected)return;
-    if(!(OC[todo[i]]&&OC[todo[i]].d>=DEPTH)){
+    if(!(OC[todo[i]]&&OC[todo[i]].d>=DEPTH&&(OC[todo[i]].e||'fast')===engKind())){
       $('#ov .bar i').style.width=Math.round(i/todo.length*100)+'%';
       $('#ov .prog p').textContent=`Checking the first moves of ${plural(games.length,'game')}…`;
       await evalO(fenOf[todo[i]],DEPTH);

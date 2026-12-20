@@ -1995,7 +1995,7 @@ function coachView(p){
   <p class="elabel">Play as</p>
   <div class="seg seg3" id="col">${[['w','White'],['r','Random'],['b','Black']].map(([k,n])=>`<button class="${co.color===k?'on':''}" data-c="${k}">${n}</button>`).join('')}</div>
   <button class="primary wide" id="ladderb">Play a ladder game</button>
-  <p class="ctx">No help. Win and the coach goes up ${LADDER.win}. Lose and it goes down ${-LADDER.loss}.</p>
+  <p class="ctx">Win and the coach goes up ${LADDER.win} (${LADDER.win/2} if you asked for a suggested move). Lose and it goes down ${-LADDER.loss}.</p>
   <button class="wide" id="practiceb">Practice game, with help</button>
   <p class="ctx">Hints, take-backs, and a warning before you leave a piece hanging. Doesn’t change the coach’s level.</p>
   ${co.history.length?`<h2 class="oside">Recent games</h2><div class="glist">${co.history.slice().reverse().slice(0,10).map((h,i)=>`<button class="game" data-h="${co.history.length-1-i}"><span class="gl"><b>vs Coach (${h.bot})</b>
@@ -2041,10 +2041,10 @@ function startCoachGame(p,mode){
   ${BOARD}
   <p class="ctx"><span class="turn ${me}"></span>You (${esc(p.name)}) <span id="matm"></span></p>
   <p id="say"></p><div id="why"></div>
-  <div class="btns" id="btns">${help?'<button id="ghint">Hint</button><button id="gback">Take back</button>':''}<button id="gres">Resign</button></div>`;
+  <div class="btns" id="btns"><button id="ghint">Suggest a move</button>${help?'<button id="gback">Take back</button>':''}<button id="gres">Resign</button></div>`;
   $('#back').onclick=()=>{G=null;coachView(p)};
   $('#board').onclick=e=>{const b=e.target.closest('.sq');if(b)gTap(b.dataset.sq)};
-  if(help){$('#ghint').onclick=gHint;$('#gback').onclick=gTakeBack}
+  $('#ghint').onclick=gHint;if(help)$('#gback').onclick=gTakeBack;
   let armed=false;
   $('#gres').onclick=()=>{if(G.over)return;if(!armed){armed=true;$('#gres').textContent='Tap again to resign';return}gEnd('loss','resigned')};
   gTurn();
@@ -2122,7 +2122,7 @@ async function gHint(){
   g.hints++;
   const bm=new Chess(fen).move(toMove(r.best));
   g.arrows=[{from:bm.from,to:bm.to,color:'green'}];gDraw();
-  say(`Hint: try ${bm.san} (green arrow).`,'good');
+  say(`Try ${bm.san} (green arrow).`,'good');
   const why=(g.c.history().length<20&&goodReason(fen,bm))||await whyMove(fen,r.best,r.mate>0?r.mate:0,true);
   if(G===g&&g.arrows.length)$('#why').innerHTML=`<div class="why"><p>${esc(why)}</p></div>`;
 }
@@ -2156,7 +2156,7 @@ function gEnd(res,how){
   const entry={t:Date.now(),res,mode:g.mode,me:g.me,bot:g.bot,g:rec};
   let ladderMsg='';
   if(g.mode==='ladder'){
-    entry.before=co.bot;co.bot=clampR(Math.max(co.x-150,co.bot+LADDER[res]));entry.after=co.bot;
+    entry.before=co.bot;co.bot=clampR(Math.max(co.x-150,co.bot+(res==='win'&&g.hints?Math.round(LADDER.win/2):LADDER[res])));entry.hints=g.hints;entry.after=co.bot;
     ladderMsg=res==='win'?(co.bot>=co.y&&entry.before<co.y?` The coach now plays at your goal, ${co.y}! 🎉`:` The coach goes up to ${co.bot}.`):
       res==='loss'?` The coach goes down to ${co.bot}.`:` The coach goes up a little, to ${co.bot}.`;
   }
@@ -2166,7 +2166,7 @@ function gEnd(res,how){
     {stalemate:'Draw by stalemate: no legal moves, but no check.',repetition:'Draw: the same position came up three times.',insufficient:'Draw: not enough pieces left to checkmate.','50move':'Draw by the 50-move rule.'}[how]||'It’s a draw.';
   gDraw();gMaterial();
   say(head+ladderMsg,res==='win'?'good':res==='loss'?'bad':'');
-  const help=g.mode==='practice'?` You used ${plural(g.hints,'hint')} and ${plural(g.takebacks,'take-back')}${g.saved?`, and the coach warned you ${plural(g.saved,'time')}`:''}.`:'';
+  const help=g.mode==='practice'?` You used ${plural(g.hints,'hint')} and ${plural(g.takebacks,'take-back')}${g.saved?`, and the coach warned you ${plural(g.saved,'time')}`:''}.`:g.hints?` You asked for ${plural(g.hints,'suggested move')}.`:'';
   $('#why').innerHTML=`<div class="why"><p>${esc(help)}</p><p id="gpz">Looking for puzzles in this game…</p></div>`;
   $('#btns').innerHTML=`<button class="primary" id="grev">Review this game</button><button id="gagain">Play again</button><button id="gco">Coach home</button>`;
   $('#grev').onclick=()=>{G=null;reviewView(p,rec,()=>coachView(p),'← Coach')};

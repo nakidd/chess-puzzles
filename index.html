@@ -191,6 +191,8 @@ nav button{min-height:44px;padding:6px 14px}
 .seg button.on small{color:#4a2410}
 .lvl{margin:4px 0 14px}
 .seg3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tog{display:flex;align-items:center;gap:10px;margin:6px 0 2px;font-weight:700;font-size:15px;color:var(--ink)}
+.tog input{width:22px;height:22px;accent-color:var(--accent);margin:0}
 .seg3 button{padding:6px 4px;font-size:15px}
 .coachb{border-color:#4b5a73;background:linear-gradient(180deg,#24314a,#1c2536)}
 .goals{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
@@ -1995,9 +1997,11 @@ function coachView(p){
   <p class="elabel">Play as</p>
   <div class="seg seg3" id="col">${[['w','White'],['r','Random'],['b','Black']].map(([k,n])=>`<button class="${co.color===k?'on':''}" data-c="${k}">${n}</button>`).join('')}</div>
   <button class="primary wide" id="ladderb">Play a ladder game</button>
-  <p class="ctx">Win and the coach goes up ${LADDER.win} (${LADDER.win/2} if you asked for a suggested move). Lose and it goes down ${-LADDER.loss}.</p>
+  <p class="ctx">Win and the coach goes up ${LADDER.win}, or ${LADDER.win/2} if you used a suggested move or the blunder stopper caught you. Lose and it goes down ${-LADDER.loss}.</p>
+  <label class="tog"><input type="checkbox" id="stopper" ${co.stopper?'checked':''}> Blunder stopper in ladder games</label>
+  <p class="ctx">Before a move that throws away the game, it stops you and says why. You can still play it.</p>
   <button class="wide" id="practiceb">Practice game, with help</button>
-  <p class="ctx">Hints, take-backs, and a warning before you leave a piece hanging. Doesn’t change the coach’s level.</p>
+  <p class="ctx">Suggested moves, take-backs, and the blunder stopper always on. Doesn’t change the coach’s level.</p>
   ${co.history.length?`<h2 class="oside">Recent games</h2><div class="glist">${co.history.slice().reverse().slice(0,10).map((h,i)=>`<button class="game" data-h="${co.history.length-1-i}"><span class="gl"><b>vs Coach (${h.bot})</b>
     <small>${esc(new Date(h.t).toLocaleDateString(undefined,{month:'short',day:'numeric'}))} · ${h.mode==='ladder'?'ladder':'practice'} · you were ${h.me==='w'?'White':'Black'}</small></span>
     <span class="res ${h.res}">${{win:'Won',loss:'Lost',draw:'Draw'}[h.res]}</span></button>`).join('')}</div>
@@ -2011,6 +2015,7 @@ function coachView(p){
   }};
   setR('#cx','x');setR('#cy','y');
   app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{co.color=b.dataset.c;save();coachView(p)});
+  $('#stopper').onchange=e=>{co.stopper=e.target.checked;save()};
   $('#ladderb').onclick=()=>startCoachGame(p,'ladder');
   $('#practiceb').onclick=()=>startCoachGame(p,'practice');
   app.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const h=co.history[+b.dataset.h];if(h&&h.g)reviewView(p,h.g,()=>coachView(p),'← Coach')});
@@ -2034,7 +2039,7 @@ let G=null;
 function startCoachGame(p,mode){
   P=null;D=null;OD=null;
   const co=coachOf(p),me=co.color==='r'?(Math.random()<.5?'w':'b'):co.color;
-  G={p,mode,me,bot:co.bot,c:new Chess(),sel:null,marks:{},arrows:[],busy:false,over:false,hints:0,takebacks:0,saved:0,warned:null,id:Date.now()};
+  G={p,mode,me,bot:co.bot,c:new Chess(),sel:null,marks:{},arrows:[],busy:false,over:false,hints:0,takebacks:0,saved:0,warned:null,id:Date.now(),stop:mode==='practice'||!!co.stopper};
   const help=mode==='practice';
   app.innerHTML=`<nav><button id="back">← Coach</button><span class="count">${help?'Practice':'Ladder game'}</span></nav>
   <p class="ctx"><span class="turn ${me==='w'?'b':'w'}"></span>Coach (${G.bot}) <span id="matc"></span></p>
@@ -2059,7 +2064,7 @@ async function gTurn(){
   const g=G;if(!g||g.over)return;
   gDraw();gMaterial();
   if(gCheckEnd())return;
-  if(g.c.turn()===g.me){if(!g.warned)say(g.c.history().length?'Your move.':'You start. Tap a piece, then where it goes.');return}
+  if(g.c.turn()===g.me){if(g.stop)g.pre={fen:g.c.fen(),r:evalFen(g.c.fen(),STOPD())};if(!g.warned)say(g.c.history().length?'Your move.':'You start. Tap a piece, then where it goes.');return}
   g.busy=true;say('The coach is thinking…');
   const t0=Date.now(),m=await botMove(g.c.fen(),g.bot);
   await new Promise(r=>setTimeout(r,Math.max(0,600-(Date.now()-t0))));
@@ -2093,20 +2098,43 @@ function dangerOf(before,rm){
   }
   return null;
 }
+// Blunder stopper: does this move throw away a lot (engine check)? Returns a warning or null.
+const STOPD=()=>engKind()==='fast'?9:11;
+async function blunderOf(before,rm){
+  const after=new Chess(before);after.move(rm.san);
+  if(after.in_checkmate()||after.game_over())return null;
+  const pre=G.pre&&G.pre.fen===before?G.pre.r:evalFen(before,STOPD());
+  const [a,b]=await Promise.all([pre,evalFen(after.fen(),STOPD())]);
+  const s0=a.score,s1=-b.score,mateIn=b.mate>0?b.mate:0;
+  const drop=wc(s0)-wc(s1);
+  if(!(drop>=0.3&&wc(s1)<0.5)&&!(mateIn&&mateIn<=3&&!(a.mate<0)))return null;
+  if(!b.best||b.best==='(none)')return null;
+  const reply=new Chess(after.fen()).move(toMove(b.best));
+  if(mateIn===1)return`Careful: after ${rm.san}, they can checkmate you with ${reply.san}.`;
+  if(mateIn)return`Careful: after ${rm.san}, they can start a checkmate with ${reply.san}.`;
+  const quick=dangerOf(before,rm);
+  if(quick)return quick;
+  const why=await whyReply(after.fen(),b.best,0);
+  return`Careful: after ${rm.san}, they can play ${reply.san}. ${why}`.replace(/\.\s*$/,'')+'.';
+}
 async function gMove(from,to){
   const g=G,before=g.c.fen(),m=g.c.move({from,to,promotion:'q'});
   g.sel=null;
-  if(g.mode==='practice'&&!g.override){
-    const warn=dangerOf(before,m);
+  if(g.stop&&!g.override){
+    g.c.undo();g.busy=true;g.marks={[from]:'sel',[to]:'sel'};gDraw();say('Checking your move…');
+    let warn=null;try{warn=await blunderOf(before,m)}catch(e){}
+    if(G!==g||g.over)return;
+    g.busy=false;
     if(warn){
-      g.c.undo();g.warned={from,to};g.saved++;
-      g.arrows=[{from,to,color:'red'}];gDraw();
+      g.warned={from,to};
+      g.arrows=[{from,to,color:'red'}];g.marks={};gDraw();
       say(warn,'bad');
       $('#why').innerHTML=`<div class="btns"><button id="wany">Play it anyway</button><button class="primary" id="wother">Pick another move</button></div>`;
       $('#wany').onclick=()=>{g.warned=null;g.override=true;$('#why').innerHTML='';gMove(from,to)};
-      $('#wother').onclick=()=>{g.warned=null;g.arrows=[];$('#why').innerHTML='';gDraw();say('Your move.')};
+      $('#wother').onclick=()=>{g.warned=null;g.saved++;g.arrows=[];$('#why').innerHTML='';gDraw();say('Your move.')};
       return;
     }
+    g.c.move({from,to,promotion:'q'});
   }
   g.override=false;g.warned=null;
   g.marks={[from]:'last',[to]:'last'};g.arrows=[];$('#why').innerHTML='';
@@ -2156,7 +2184,7 @@ function gEnd(res,how){
   const entry={t:Date.now(),res,mode:g.mode,me:g.me,bot:g.bot,g:rec};
   let ladderMsg='';
   if(g.mode==='ladder'){
-    entry.before=co.bot;co.bot=clampR(Math.max(co.x-150,co.bot+(res==='win'&&g.hints?Math.round(LADDER.win/2):LADDER[res])));entry.hints=g.hints;entry.after=co.bot;
+    entry.before=co.bot;co.bot=clampR(Math.max(co.x-150,co.bot+(res==='win'&&(g.hints||g.saved)?Math.round(LADDER.win/2):LADDER[res])));entry.hints=g.hints;entry.after=co.bot;
     ladderMsg=res==='win'?(co.bot>=co.y&&entry.before<co.y?` The coach now plays at your goal, ${co.y}! 🎉`:` The coach goes up to ${co.bot}.`):
       res==='loss'?` The coach goes down to ${co.bot}.`:` The coach goes up a little, to ${co.bot}.`;
   }
@@ -2166,7 +2194,8 @@ function gEnd(res,how){
     {stalemate:'Draw by stalemate: no legal moves, but no check.',repetition:'Draw: the same position came up three times.',insufficient:'Draw: not enough pieces left to checkmate.','50move':'Draw by the 50-move rule.'}[how]||'It’s a draw.';
   gDraw();gMaterial();
   say(head+ladderMsg,res==='win'?'good':res==='loss'?'bad':'');
-  const help=g.mode==='practice'?` You used ${plural(g.hints,'hint')} and ${plural(g.takebacks,'take-back')}${g.saved?`, and the coach warned you ${plural(g.saved,'time')}`:''}.`:g.hints?` You asked for ${plural(g.hints,'suggested move')}.`:'';
+  const parts=[g.hints&&plural(g.hints,'suggested move'),g.takebacks&&plural(g.takebacks,'take-back')].filter(Boolean);
+  const help=(parts.length?` You used ${listNames(parts)}.`:'')+(g.saved?` The blunder stopper saved you ${plural(g.saved,'time')}.`:'');
   $('#why').innerHTML=`<div class="why"><p>${esc(help)}</p><p id="gpz">Looking for puzzles in this game…</p></div>`;
   $('#btns').innerHTML=`<button class="primary" id="grev">Review this game</button><button id="gagain">Play again</button><button id="gco">Coach home</button>`;
   $('#grev').onclick=()=>{G=null;reviewView(p,rec,()=>coachView(p),'← Coach')};

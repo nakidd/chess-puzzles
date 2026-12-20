@@ -192,6 +192,18 @@ nav button{min-height:44px;padding:6px 14px}
 .lvl{margin:4px 0 14px}
 .seg3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .seg3 button{padding:6px 4px;font-size:15px}
+.coachb{border-color:#4b5a73;background:linear-gradient(180deg,#24314a,#1c2536)}
+.goals{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.goals label{font-size:15px;color:var(--mute)}
+.goals input{width:100%;margin-top:4px;font-family:Fredoka,sans-serif;font-size:22px;color:var(--ink)}
+.ladder{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:18px}
+.lrow{display:flex;justify-content:space-between;align-items:baseline;font-weight:800;color:var(--mute);font-size:14px}
+.lrow b{color:var(--ink);font-size:17px}
+.lbar{position:relative;height:12px;border-radius:6px;background:var(--deep);margin:10px 0}
+.lbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.lbar em{position:absolute;top:50%;width:20px;height:20px;border-radius:50%;background:var(--ink);border:3px solid var(--accent);transform:translate(-50%,-50%)}
+.lchart{display:block;width:100%;height:90px;margin-top:6px}
+#matc,#matm{color:var(--good);font-weight:800;margin-left:6px}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -420,6 +432,7 @@ function playerView(u){
     <div class="seg seg3" role="radiogroup" aria-label="Level">${Object.entries(LEVELS).map(([k,L])=>`<button role="radio" aria-checked="${levelKey(p)===k}" class="${levelKey(p)===k?'on':''}" data-lv="${k}">${L.name}<small>${L.range}</small></button>`).join('')}</div>
     <p class="ctx" id="lvlnote">${levelNote(p)}</p></section>
   <button class="primary wide" id="go" ${s.todo?'':'disabled'}>${s.todo?'Start puzzles':'No puzzles yet'}</button>
+  <button class="wide coachb" id="coach">♞︎ Play the coach</button>
   <button class="wide" id="review">Review a game</button>
   <button class="wide" id="practice">Practice my mistakes</button>
   <button class="wide" id="openings">My openings</button>
@@ -432,6 +445,7 @@ function playerView(u){
   $('#go').onclick=()=>nextPuzzle(p);
   if($('#replay'))$('#replay').onclick=()=>startReplay(p);
   $('#review').onclick=()=>gamesView(p);
+  $('#coach').onclick=()=>coachView(p);
   $('#practice').onclick=()=>practiceView(p);
   $('#openings').onclick=()=>openingsView(p);
   app.querySelectorAll('[data-lv]').forEach(b=>b.onclick=()=>{
@@ -751,7 +765,7 @@ function finish(solved){
   const {p,pz}=P;
   pz.state=solved&&!P.revealed?'solved':'missed';pz.last=Date.now();save();
   const e=explain(pz,P.alt);
-  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p>${pz.reply?'<p><b>Why it’s strong:</b> <span id="whyreply">thinking…</span></p><p><button class="link" id="showgame">Show it on the board</button></p>':''}<p><a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a></p></div>`;
+  $('#why').innerHTML=`<div class="why"><p><b>${esc(e.good)}</b></p><p>${esc(e.bad)}</p>${pz.reply?'<p><b>Why it’s strong:</b> <span id="whyreply">thinking…</span></p><p><button class="link" id="showgame">Show it on the board</button></p>':''}<p>${String(pz.url).startsWith('coach:')?'From your game against the coach.':`<a href="${esc(pz.url)}" target="_blank" rel="noopener">See this game on chess.com</a>`}</p></div>`;
   $('#btns').innerHTML='<button id="explore">Try other moves</button><button class="primary" id="next">Next puzzle</button>';
   $('#explore').onclick=explore;
   if($('#showgame'))$('#showgame').onclick=showGame;
@@ -1077,7 +1091,7 @@ function drillDone(solved){
   const first=new Chess(it.fen).move(toMove(it.sol[0]));
   $('#why').innerHTML=`<div class="why"><p><b>The key move was ${esc(first?first.san:'')}.</b> <span id="dwhy"></span></p>
     <p class="tipline">${esc(T.tip)}</p>
-    <p><a href="${esc(it.url)}" target="_blank" rel="noopener">${it.src==='game'?'See your game on chess.com':'Puzzle from lichess.org'}</a></p></div>`;
+    <p>${String(it.url).startsWith('coach:')?'From your game against the coach.':`<a href="${esc(it.url)}" target="_blank" rel="noopener">${it.src==='game'?'See your game on chess.com':'Puzzle from lichess.org'}</a>`}</p></div>`;
   whyMove(it.fen,it.sol[0],0,true).then(w=>{if(D&&D.cur===u&&$('#dwhy'))$('#dwhy').textContent=w});
   const last=D.i>=D.items.length-1;
   $('#btns').innerHTML=`<button class="primary" id="dnext">${last?'See my score':'Next puzzle'}</button>`;
@@ -1167,16 +1181,16 @@ function evalText(s){
 }
 const wc=x=>2/(1+Math.exp(-0.00368208*x))-1;   // winning chances, -1..1
 
-async function reviewView(p,g){
+async function reviewView(p,g,back,backLabel){
   P=null;
   const full=new Chess();
   const {me,op}=sides(g,p.user),o=outcome(g,p.user);
-  app.innerHTML=`<nav><button id="back">← Games</button></nav>
+  app.innerHTML=`<nav><button id="back">${esc(backLabel||'← Games')}</button></nav>
   <p class="ctx">${esc(shortDate(g.end_time))} · ${esc(g.time_class)} · you were ${me==='w'?'White':'Black'}</p>
   <h1>vs ${esc(op.username)}</h1>
   <p class="resline"><span class="res ${o.cls}">${o.txt}</span> ${esc(o.how)}</p>
   <div id="rv"><div class="prog"><div class="bar"><i></i></div><p>Starting the engine…</p></div></div>`;
-  $('#back').onclick=()=>gamesView(p);
+  $('#back').onclick=()=>back?back():gamesView(p);
   if(!full.load_pgn(g.pgn)){$('#rv').innerHTML='<p class="err">Couldn’t read this game.</p>';return}
   const hist=full.history({verbose:true}),b=new Chess(),fens=[b.fen()];
   for(const m of hist){b.move(m.san);fens.push(b.fen())}
@@ -1882,6 +1896,288 @@ function odEnd(){
   $('#why').innerHTML=`<div class="why"><p><b>Your opening:</b> ${esc(line)}</p><p class="tipline">The other side plays moves your real opponents played, so it can go differently next time.</p></div>`;
   $('#again').onclick=()=>startOpeningDrill(p,gp);
   $('#oback').onclick=()=>openingView(p,gp);
+}
+
+/* ---------- play the coach ---------- */
+// Top n moves with scores (for the side to move), using the engine's MultiPV mode.
+function topMoves(fen,depth,n){
+  const run=async()=>{const w=await engine();return new Promise(res=>{
+    const by={};
+    w.onmessage=e=>{
+      const l=String(e.data);
+      if(l.startsWith('info')&&l.includes(' score ')&&l.includes(' pv ')){
+        const k=+((l.match(/ multipv (\d+)/)||[0,1])[1]),m=l.match(/score (cp|mate) (-?\d+)/),u=l.match(/ pv (\S+)/)[1];
+        if(!m)return;
+        const v=+m[2],s=m[1]==='cp'?v:(v>0?10000-v:-10000-v);
+        by[k]={u,s,mate:m[1]==='mate'?v:null};
+      }else if(l.startsWith('bestmove')){
+        w.postMessage('setoption name MultiPV value 1');
+        res(Object.keys(by).sort((a,b)=>a-b).map(k=>by[k]));
+      }
+    };
+    w.postMessage('setoption name MultiPV value '+n);
+    w.postMessage('position fen '+fen);
+    w.postMessage('go depth '+depth);
+  })};
+  const p=queue.then(run);queue=p.catch(()=>{});return p;
+}
+// Straight-line interpolation through [rating,value] points.
+function lerp(pts,r){
+  if(r<=pts[0][0])return pts[0][1];
+  for(let i=1;i<pts.length;i++)if(r<=pts[i][0]){const [a,va]=pts[i-1],[b,vb]=pts[i];return va+(vb-va)*(r-a)/(b-a)}
+  return pts[pts.length-1][1];
+}
+// How the coach plays at a given rating: search depth, how loosely it picks among good moves (temp),
+// and how often it plays a natural-looking move the engine didn't like (slip).
+const BOT={
+  depth:[[400,5],[1000,7],[1500,9],[2000,11],[2500,13]],
+  temp:[[400,.16],[800,.10],[1200,.06],[1600,.035],[2000,.02],[2500,.008]],
+  slip:[[400,.14],[800,.08],[1200,.04],[1600,.02],[2000,.008],[2500,.002]]
+};
+function pickWeighted(items,weight){
+  const w=items.map(weight),tot=w.reduce((a,b)=>a+b,0);let r=Math.random()*tot;
+  for(let i=0;i<items.length;i++){r-=w[i];if(r<=0)return items[i]}
+  return items[items.length-1];
+}
+async function botMove(fen,R){
+  const c=new Chess(fen),legal=c.moves({verbose:true});
+  if(legal.length===1)return legal[0];
+  // Endgames need a deeper look to find checkmate, even for a low-rated coach.
+  const pieces=(fen.split(' ')[0].match(/[a-z]/gi)||[]).length;
+  const depth=Math.round(lerp(BOT.depth,R))+(pieces<=8?6:pieces<=12?3:0);
+  const cands=(await topMoves(fen,depth,Math.min(8,legal.length))).filter(x=>x.u&&x.u!=='(none)');
+  if(!cands.length)return legal[Math.floor(Math.random()*legal.length)];
+  const toM=u=>legal.find(m=>m.from===u.slice(0,2)&&m.to===u.slice(2,4)&&(!m.promotion||m.promotion===(u[4]||'q')));
+  // Sometimes a human-style slip: a natural move (capture, check, piece move) the engine didn't pick.
+  if(Math.random()<lerp(BOT.slip,R)*(cands[0].s>500?0.4:1)&&!(cands[0].mate>0&&cands[0].mate<=1&&R>=1000)){
+    const top=new Set(cands.map(x=>x.u.slice(0,4)));
+    const pool=legal.filter(m=>!top.has(m.from+m.to));
+    if(pool.length)return pickWeighted(pool,m=>m.captured?3:m.san.includes('+')?2:'nbq'.includes(m.piece)?2:1);
+  }
+  // Value of a move: winning chances, plus a push toward checkmate and bigger leads so it finishes won games.
+  const util=x=>wc(x.s)+(x.mate>0?0.3/x.mate:0)+0.05*Math.tanh(x.s/2000);
+  const T=lerp(BOT.temp,R)*(cands[0].s>500?0.4:1),best=Math.max(...cands.map(util));
+  const pick=pickWeighted(cands,x=>Math.exp(-(best-util(x))/T));
+  return toM(pick.u)||toM(cands[0].u);
+}
+
+const coachOf=p=>{
+  if(!p.coach){
+    const r=p.rating?(p.rating.rapid||p.rating.blitz||p.rating.bullet):0;
+    const x=Math.max(200,Math.round((r||600)/50)*50);
+    p.coach={x,y:x+200,bot:x+50,history:[],color:'r'};
+  }
+  return p.coach;
+};
+const clampR=v=>Math.max(200,Math.min(2800,Math.round(v)));
+const LADDER={win:50,loss:-30,draw:10};
+
+function coachView(p){
+  P=null;D=null;OD=null;G=null;
+  const co=coachOf(p),lad=co.history.filter(h=>h.mode==='ladder');
+  const span=Math.max(1,co.y-co.x),pct=Math.max(0,Math.min(100,(co.bot-co.x)/span*100));
+  const rec={win:0,loss:0,draw:0};lad.forEach(h=>rec[h.res]++);
+  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button></nav>
+  <h1>Play the coach</h1>
+  <p class="ctx">Play full games against the chess engine at your level. Win a ladder game and the coach gets stronger, step by step, until it plays at your goal.</p>
+  <div class="goals">
+    <label>Your rating<input id="cx" type="number" inputmode="numeric" min="200" max="2800" step="50" value="${co.x}"></label>
+    <label>Your goal<input id="cy" type="number" inputmode="numeric" min="200" max="2800" step="50" value="${co.y}"></label>
+  </div>
+  <div class="ladder">
+    <div class="lrow"><span>${co.x}</span><b>Coach plays at ${co.bot}</b><span>${co.y}</span></div>
+    <div class="lbar"><i style="width:${pct}%"></i><em style="left:${pct}%"></em></div>
+    <p class="ctx">${co.bot>=co.y?'🎉 The coach is at your goal level. Beat it to prove it, then set a new goal!':
+      `${plural(Math.max(0,Math.ceil((co.y-co.bot)/LADDER.win)),'more ladder win')} to reach your goal.`}
+      ${lad.length?` Ladder record: ${recText(rec)}.`:''}</p>
+    ${lad.length>=2?'<svg id="lchart" class="lchart" role="img" aria-label="Coach level after each ladder game"></svg>':''}
+  </div>
+  <p class="elabel">Play as</p>
+  <div class="seg seg3" id="col">${[['w','White'],['r','Random'],['b','Black']].map(([k,n])=>`<button class="${co.color===k?'on':''}" data-c="${k}">${n}</button>`).join('')}</div>
+  <button class="primary wide" id="ladderb">Play a ladder game</button>
+  <p class="ctx">No help. Win and the coach goes up ${LADDER.win}. Lose and it goes down ${-LADDER.loss}.</p>
+  <button class="wide" id="practiceb">Practice game, with help</button>
+  <p class="ctx">Hints, take-backs, and a warning before you leave a piece hanging. Doesn’t change the coach’s level.</p>
+  ${co.history.length?`<h2 class="oside">Recent games</h2><div class="glist">${co.history.slice().reverse().slice(0,10).map((h,i)=>`<button class="game" data-h="${co.history.length-1-i}"><span class="gl"><b>vs Coach (${h.bot})</b>
+    <small>${esc(new Date(h.t).toLocaleDateString(undefined,{month:'short',day:'numeric'}))} · ${h.mode==='ladder'?'ladder':'practice'} · you were ${h.me==='w'?'White':'Black'}</small></span>
+    <span class="res ${h.res}">${{win:'Won',loss:'Lost',draw:'Draw'}[h.res]}</span></button>`).join('')}</div>
+    <button class="link" id="restart">Restart the ladder from my rating</button>`:''}`;
+  $('#back').onclick=()=>playerView(p.user);
+  const setR=(id,key)=>{$(id).onchange=()=>{
+    const v=clampR(+$(id).value||co[key]);co[key]=v;
+    if(key==='x'&&!lad.length)co.bot=v+50;
+    if(co.y<co.x+50)co.y=co.x+50;
+    save();coachView(p);
+  }};
+  setR('#cx','x');setR('#cy','y');
+  app.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>{co.color=b.dataset.c;save();coachView(p)});
+  $('#ladderb').onclick=()=>startCoachGame(p,'ladder');
+  $('#practiceb').onclick=()=>startCoachGame(p,'practice');
+  app.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{const h=co.history[+b.dataset.h];if(h&&h.g)reviewView(p,h.g,()=>coachView(p),'← Coach')});
+  let armed=false;
+  if($('#restart'))$('#restart').onclick=()=>{
+    if(!armed){armed=true;$('#restart').textContent=`Tap again: coach back to ${co.x+50}, ladder record cleared`;return}
+    co.bot=co.x+50;co.history=co.history.filter(h=>h.mode!=='ladder');save();coachView(p);
+  };
+  const svg=$('#lchart');
+  if(svg){
+    const pts=[lad[0].before??co.x+50].concat(lad.map(h=>h.after??h.bot)),W=svg.clientWidth||320,H=90;
+    const lo=Math.min(co.x,...pts)-20,hi=Math.max(co.y,...pts)+20,X=i=>8+i/(pts.length-1)*(W-16),Y=v=>H-6-(v-lo)/(hi-lo)*(H-12);
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    svg.innerHTML=`<line x1="0" x2="${W}" y1="${Y(co.y)}" y2="${Y(co.y)}" stroke="#5fd38d" stroke-dasharray="5 4"/><text x="${W-4}" y="${Y(co.y)-4}" fill="#5fd38d" font-size="11" text-anchor="end">goal ${co.y}</text>
+      <polyline points="${pts.map((v,i)=>`${X(i)},${Y(v)}`).join(' ')}" fill="none" stroke="#ff7a3d" stroke-width="2.5" stroke-linejoin="round"/>
+      ${pts.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="3.5" fill="#ff7a3d"/>`).join('')}`;
+  }
+}
+
+let G=null;
+function startCoachGame(p,mode){
+  P=null;D=null;OD=null;
+  const co=coachOf(p),me=co.color==='r'?(Math.random()<.5?'w':'b'):co.color;
+  G={p,mode,me,bot:co.bot,c:new Chess(),sel:null,marks:{},arrows:[],busy:false,over:false,hints:0,takebacks:0,saved:0,warned:null,id:Date.now()};
+  const help=mode==='practice';
+  app.innerHTML=`<nav><button id="back">← Coach</button><span class="count">${help?'Practice':'Ladder game'}</span></nav>
+  <p class="ctx"><span class="turn ${me==='w'?'b':'w'}"></span>Coach (${G.bot}) <span id="matc"></span></p>
+  ${BOARD}
+  <p class="ctx"><span class="turn ${me}"></span>You (${esc(p.name)}) <span id="matm"></span></p>
+  <p id="say"></p><div id="why"></div>
+  <div class="btns" id="btns">${help?'<button id="ghint">Hint</button><button id="gback">Take back</button>':''}<button id="gres">Resign</button></div>`;
+  $('#back').onclick=()=>{G=null;coachView(p)};
+  $('#board').onclick=e=>{const b=e.target.closest('.sq');if(b)gTap(b.dataset.sq)};
+  if(help){$('#ghint').onclick=gHint;$('#gback').onclick=gTakeBack}
+  let armed=false;
+  $('#gres').onclick=()=>{if(G.over)return;if(!armed){armed=true;$('#gres').textContent='Tap again to resign';return}gEnd('loss','resigned')};
+  gTurn();
+}
+const gDraw=()=>renderBoard(G.c,G.me==='b',G.marks,G.sel,null,G.sel?[]:G.arrows);
+function gMaterial(){
+  let d=0;for(const ch of G.c.fen().split(' ')[0]){const l=ch.toLowerCase();if(VAL[l]&&l!=='k')d+=(ch===l?-1:1)*VAL[l]}
+  const mine=G.me==='w'?d:-d;
+  $('#matm').textContent=mine>0?`+${mine}`:'';$('#matc').textContent=mine<0?`+${-mine}`:'';
+}
+async function gTurn(){
+  const g=G;if(!g||g.over)return;
+  gDraw();gMaterial();
+  if(gCheckEnd())return;
+  if(g.c.turn()===g.me){if(!g.warned)say(g.c.history().length?'Your move.':'You start. Tap a piece, then where it goes.');return}
+  g.busy=true;say('The coach is thinking…');
+  const t0=Date.now(),m=await botMove(g.c.fen(),g.bot);
+  await new Promise(r=>setTimeout(r,Math.max(0,600-(Date.now()-t0))));
+  if(G!==g||g.over)return;
+  const mv=g.c.move({from:m.from,to:m.to,promotion:m.promotion||'q'});
+  g.marks={[mv.from]:'last',[mv.to]:'last'};g.arrows=[];g.busy=false;
+  $('#why').innerHTML='';
+  gDraw();gMaterial();
+  if(gCheckEnd())return;
+  say(`The coach played ${mv.san}${g.c.in_check()?'. You’re in check!':''}. Your move.`);
+}
+function gTap(sq){
+  const g=G;if(!g||g.busy||g.over||g.c.turn()!==g.me)return;
+  if(g.warned){g.warned=null}
+  if(g.sel&&g.c.moves({square:g.sel,verbose:true}).some(m=>m.to===sq))return gMove(g.sel,sq);
+  const pc=g.c.get(sq);
+  g.sel=pc&&pc.color===g.me&&g.sel!==sq?sq:null;
+  gDraw();
+}
+// Before-you-move check (practice games): does this move hang a piece or allow checkmate?
+function dangerOf(before,rm){
+  const after=new Chess(before);after.move(rm.san);
+  for(const m of after.moves({verbose:true})){const t=new Chess(after.fen());t.move(m);if(t.in_checkmate())return`Careful: after ${rm.san}, they can checkmate you with ${m.san}.`}
+  const was=hanging(flipTurn(before)),now=hanging(after.fen());
+  for(const sq of now){
+    if(was.has(sq)&&sq!==rm.to)continue;
+    const pc=after.get(sq);if(!pc||VAL[pc.type]<3)continue;
+    if(sq===rm.to&&rm.captured&&VAL[rm.captured]>=VAL[pc.type])continue;   // a fair trade
+    const by=after.moves({verbose:true}).filter(m=>m.to===sq).sort((x,y)=>VAL[x.piece]-VAL[y.piece])[0];
+    return`Careful: after ${rm.san}, your ${NAMES[pc.type]} on ${sq} can be taken${by?` by their ${NAMES[by.piece]}`:''}.`;
+  }
+  return null;
+}
+async function gMove(from,to){
+  const g=G,before=g.c.fen(),m=g.c.move({from,to,promotion:'q'});
+  g.sel=null;
+  if(g.mode==='practice'&&!g.override){
+    const warn=dangerOf(before,m);
+    if(warn){
+      g.c.undo();g.warned={from,to};g.saved++;
+      g.arrows=[{from,to,color:'red'}];gDraw();
+      say(warn,'bad');
+      $('#why').innerHTML=`<div class="btns"><button id="wany">Play it anyway</button><button class="primary" id="wother">Pick another move</button></div>`;
+      $('#wany').onclick=()=>{g.warned=null;g.override=true;$('#why').innerHTML='';gMove(from,to)};
+      $('#wother').onclick=()=>{g.warned=null;g.arrows=[];$('#why').innerHTML='';gDraw();say('Your move.')};
+      return;
+    }
+  }
+  g.override=false;g.warned=null;
+  g.marks={[from]:'last',[to]:'last'};g.arrows=[];$('#why').innerHTML='';
+  gTurn();
+}
+async function gHint(){
+  const g=G;if(!g||g.busy||g.over||g.c.turn()!==g.me)return;
+  g.busy=true;say('Looking for a good move…');
+  const fen=g.c.fen(),r=await evalFen(fen,DEPTH);
+  if(G!==g)return;
+  g.busy=false;
+  if(!r.best||r.best==='(none)')return;
+  g.hints++;
+  const bm=new Chess(fen).move(toMove(r.best));
+  g.arrows=[{from:bm.from,to:bm.to,color:'green'}];gDraw();
+  say(`Hint: try ${bm.san} (green arrow).`,'good');
+  const why=(g.c.history().length<20&&goodReason(fen,bm))||await whyMove(fen,r.best,r.mate>0?r.mate:0,true);
+  if(G===g&&g.arrows.length)$('#why').innerHTML=`<div class="why"><p>${esc(why)}</p></div>`;
+}
+function gTakeBack(){
+  const g=G;if(!g||g.busy||g.over||g.c.turn()!==g.me)return;
+  const h=g.c.history();
+  if(h.length<2||(g.me==='b'&&h.length<3)){say('Nothing to take back yet.');return}
+  g.c.undo();g.c.undo();g.takebacks++;
+  const last=g.c.history({verbose:true}).pop();
+  g.marks=last?{[last.from]:'last',[last.to]:'last'}:{};g.arrows=[];g.warned=null;$('#why').innerHTML='';
+  gDraw();gMaterial();say('Took back your last move. Your move.');
+}
+function gCheckEnd(){
+  const c=G.c;
+  if(c.in_checkmate()){gEnd(c.turn()===G.me?'loss':'win','checkmated');return true}
+  if(c.in_stalemate()){gEnd('draw','stalemate');return true}
+  if(c.in_threefold_repetition()){gEnd('draw','repetition');return true}
+  if(c.insufficient_material()){gEnd('draw','insufficient');return true}
+  if(c.in_draw()){gEnd('draw','50move');return true}
+  return false;
+}
+function gEnd(res,how){
+  const g=G;if(g.over)return;g.over=true;g.busy=false;
+  const p=g.p,co=coachOf(p),c=g.c;
+  // A game record the review screen understands (same shape as a chess.com game).
+  const meName=p.user,mine={username:meName,rating:co.x},bot={username:'Coach',rating:g.bot};
+  const myRes=res==='win'?'win':res==='loss'?how:how,botRes=res==='loss'?'win':res==='win'?how:how;
+  mine.result=myRes;bot.result=botRes;
+  c.header('White',g.me==='w'?p.name:'Coach','Black',g.me==='b'?p.name:'Coach','Event',g.mode==='ladder'?'Coach ladder':'Coach practice');
+  const rec={url:'coach:'+g.id,pgn:c.pgn(),white:g.me==='w'?mine:bot,black:g.me==='b'?mine:bot,end_time:Math.floor(Date.now()/1000),time_class:'coach game',rules:'chess'};
+  const entry={t:Date.now(),res,mode:g.mode,me:g.me,bot:g.bot,g:rec};
+  let ladderMsg='';
+  if(g.mode==='ladder'){
+    entry.before=co.bot;co.bot=clampR(Math.max(co.x-150,co.bot+LADDER[res]));entry.after=co.bot;
+    ladderMsg=res==='win'?(co.bot>=co.y&&entry.before<co.y?` The coach now plays at your goal, ${co.y}! 🎉`:` The coach goes up to ${co.bot}.`):
+      res==='loss'?` The coach goes down to ${co.bot}.`:` The coach goes up a little, to ${co.bot}.`;
+  }
+  co.history.push(entry);if(co.history.length>30)co.history.splice(0,co.history.length-30);
+  save();
+  const head=res==='win'?'You won by checkmate! 🎉':res==='loss'?(how==='resigned'?'You resigned.':'The coach checkmated you.'):
+    {stalemate:'Draw by stalemate: no legal moves, but no check.',repetition:'Draw: the same position came up three times.',insufficient:'Draw: not enough pieces left to checkmate.','50move':'Draw by the 50-move rule.'}[how]||'It’s a draw.';
+  gDraw();gMaterial();
+  say(head+ladderMsg,res==='win'?'good':res==='loss'?'bad':'');
+  const help=g.mode==='practice'?` You used ${plural(g.hints,'hint')} and ${plural(g.takebacks,'take-back')}${g.saved?`, and the coach warned you ${plural(g.saved,'time')}`:''}.`:'';
+  $('#why').innerHTML=`<div class="why"><p>${esc(help)}</p><p id="gpz">Looking for puzzles in this game…</p></div>`;
+  $('#btns').innerHTML=`<button class="primary" id="grev">Review this game</button><button id="gagain">Play again</button><button id="gco">Coach home</button>`;
+  $('#grev').onclick=()=>{G=null;reviewView(p,rec,()=>coachView(p),'← Coach')};
+  $('#gagain').onclick=()=>startCoachGame(p,g.mode);
+  $('#gco').onclick=()=>{G=null;coachView(p)};
+  // Turn this game's mistakes into puzzles (they also feed Practice my mistakes).
+  analyzeGame(rec,p.user,()=>{},levelOf(p)).then(pz=>{
+    const have=new Set(p.puzzles.map(z=>z.id)),add=pz.filter(z=>!have.has(z.id));
+    p.puzzles.push(...add);save();
+    const e=$('#gpz');if(e)e.textContent=add.length?`Found ${plural(add.length,'puzzle')} in this game. ${add.length===1?'It’s':'They’re'} waiting in Start puzzles and Practice my mistakes.`:'No new puzzles from this game.';
+  }).catch(()=>{const e=$('#gpz');if(e)e.textContent=''});
 }
 
 if(typeof Chess==='undefined'){app.innerHTML='<p>Couldn’t load the chess rules. Check the internet connection and reload.</p>'}

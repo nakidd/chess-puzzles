@@ -173,6 +173,14 @@ nav button{min-height:44px;padding:6px 14px}
 .vnav5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .mv span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mv .ico{width:20px;height:20px;font-size:10px}
+.danger{background:transparent;border:1px solid #6b2f33;color:#ff8f8f}
+.danger:not(:disabled):hover{background:#2a1517;border-color:#a3434a}
+#rm{margin-top:28px}
+.editrow{background:var(--card);border:1px solid var(--line);flex-wrap:wrap}
+.editrow .danger{min-height:44px}
+.rmq{flex:1 1 200px;font-weight:700}
+.rmbtns{display:flex;gap:8px}
+#edit{justify-self:start}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -295,21 +303,41 @@ async function analyzeGame(g,user,prog){
 /* ---------- screens ---------- */
 let scanning=null; // {user,text,frac}
 
+let editing=false;
+// Deletes a player and everything saved for them on this phone.
+function removePlayer(u){
+  delete S.players[u];save();
+  if(gamesCache)for(const k of Object.keys(gamesCache))if(k.startsWith(u+'/'))delete gamesCache[k];
+}
 function home(){
   P=null;
   const ps=Object.values(S.players);
+  if(!ps.length)editing=false;
   app.innerHTML=`<section class="intro">
     <div class="hero" aria-hidden="true">${['k','q','n'].map(t=>`<span>${GLYPH[t]}︎</span>`).join('')}</div>
     <h1>Find the better move</h1>
     <p>Puzzles made from your own chess.com games. Each one is a moment where you had something better. Can you find it this time?</p>
   </section>
-  <section class="players">${ps.map(p=>{const s=stats(p);return`<button class="player" data-u="${esc(p.user)}">
+  <section class="players">${ps.map(p=>{const s=stats(p);return editing
+      ?`<div class="player editrow" data-row="${esc(p.user)}"><span class="pname">${esc(p.name)}</span>
+        <button class="danger" data-rm="${esc(p.user)}">Remove</button></div>`
+      :`<button class="player" data-u="${esc(p.user)}">
       <span class="pname">${esc(p.name)}</span><span class="pstat"><b>${s.todo}</b>to solve</span></button>`}).join('')
-    ||'<p class="empty">Add each player’s chess.com username to get started.</p>'}</section>
+    ||'<p class="empty">Add each player’s chess.com username to get started.</p>'}
+    ${ps.length?`<button class="link" id="edit">${editing?'Done':'Edit players'}</button>`:''}</section>
   <form id="add"><label for="newuser">Add a player (chess.com username)</label>
     <div class="row"><input id="newuser" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username">
     <button class="primary" id="addbtn">Add</button></div><p class="err" id="adderr"></p></form>`;
-  app.querySelectorAll('.player').forEach(b=>b.onclick=()=>playerView(b.dataset.u));
+  app.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>playerView(b.dataset.u));
+  if($('#edit'))$('#edit').onclick=()=>{editing=!editing;home()};
+  app.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{
+    const u=b.dataset.rm,p=S.players[u],row=b.closest('.editrow');
+    row.innerHTML=`<span class="rmq">Remove <b>${esc(p.name)}</b> and all their puzzles and progress?</span>
+      <span class="rmbtns"><button class="danger" data-yes>Yes, remove</button><button data-no>Cancel</button></span>`;
+    row.querySelector('[data-yes]').onclick=()=>{removePlayer(u);home()};
+    row.querySelector('[data-no]').onclick=home;
+    row.querySelector('[data-no]').focus();
+  });
   $('#add').onsubmit=async e=>{
     e.preventDefault();
     const name=$('#newuser').value.trim(),u=name.toLowerCase(),err=$('#adderr');
@@ -341,7 +369,7 @@ function playerView(u){
   <button class="wide" id="scan">Check my latest games</button>
   <div class="prog" id="prog" hidden><div class="bar"><i></i></div><p></p></div>
   <p class="ctx" style="margin-top:16px">Checking looks at up to ${MAX_GAMES} new games at a time with a chess engine on this phone. It takes a minute or two.</p>
-  <button class="link" id="rm">Remove ${esc(p.name)}</button>`;
+  <button class="danger wide" id="rm">Remove ${esc(p.name)}</button>`;
   $('#back').onclick=home;
   $('#go').onclick=()=>nextPuzzle(p);
   if($('#replay'))$('#replay').onclick=()=>startReplay(p);
@@ -351,8 +379,8 @@ function playerView(u){
   $('#scan').onclick=()=>scan(p);
   let armed=false;
   $('#rm').onclick=()=>{
-    if(!armed){armed=true;$('#rm').textContent='Tap again to remove '+p.name+' and their puzzles';return}
-    delete S.players[u];save();home();
+    if(!armed){armed=true;$('#rm').textContent='Tap again to remove '+p.name+' and all their puzzles';return}
+    removePlayer(u);home();
   };
   showProgress(p);
 }

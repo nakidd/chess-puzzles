@@ -122,6 +122,16 @@ nav button{min-height:44px;padding:6px 14px}
 .mv i{font-style:normal}
 .mv.blunder i{color:#ff5a3d}.mv.mistake i{color:#ff9a4d}.mv.inacc i{color:#ffd23f}.mv.best i{color:var(--good)}
 .mv.on{background:var(--accent);color:#2a1305;border-color:var(--accent)}.mv.on i{color:#2a1305}
+.themes{display:grid;gap:12px;margin-top:14px}
+.theme{background:var(--card);border-radius:18px;padding:14px 16px}
+.theme.top{box-shadow:0 0 0 2px var(--accent)}
+.tag{color:var(--accent);font-weight:800;font-size:14px;margin:0 0 4px}
+.trow{display:flex;justify-content:space-between;gap:10px;font-size:18px}
+.trow span{font-family:Fredoka,sans-serif;font-size:24px;color:var(--accent);line-height:1}
+.tbar{height:10px;border-radius:5px;background:#1a110a;margin:8px 0;overflow:hidden}
+.tbar i{display:block;height:100%;background:var(--accent)}
+.tshort{color:var(--mute);font-size:15px;margin:0}
+.tipline{color:var(--mute)}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
 </style>
 </head>
@@ -284,6 +294,7 @@ function playerView(u){
   <div class="big"><div><b>${s.todo}</b><span>to solve</span></div><div><b>${s.solved}</b><span>solved</span></div><div><b>${p.seen.length}</b><span>games checked</span></div></div>
   <button class="primary wide" id="go" ${s.todo?'':'disabled'}>${s.todo?'Start puzzles':'No puzzles yet'}</button>
   <button class="wide" id="review">Review a game</button>
+  <button class="wide" id="practice">Practice my mistakes</button>
   ${s.solved?`<button class="wide" id="replay">Replay solved puzzles (${s.solved})</button>`:''}
   <button class="wide" id="scan">Check my latest games</button>
   <div class="prog" id="prog" hidden><div class="bar"><i></i></div><p></p></div>
@@ -293,6 +304,7 @@ function playerView(u){
   $('#go').onclick=()=>nextPuzzle(p);
   if($('#replay'))$('#replay').onclick=()=>startReplay(p);
   $('#review').onclick=()=>gamesView(p);
+  $('#practice').onclick=()=>practiceView(p);
   $('#scan').onclick=()=>scan(p);
   let armed=false;
   $('#rm').onclick=()=>{
@@ -663,6 +675,267 @@ function allDone(p){
   <button class="wide" id="replay">Replay solved puzzles</button></div>`;
   $('#back').onclick=()=>playerView(p.user);
   $('#replay').onclick=()=>startReplay(p);
+}
+
+/* ---------- practice my mistakes ---------- */
+// Does the bishop, rook or queen on sq pin or skewer something? (A piece stuck in front of a more valuable one.)
+const DIRS={b:[[1,1],[1,-1],[-1,1],[-1,-1]],r:[[1,0],[-1,0],[0,1],[0,-1]]};DIRS.q=DIRS.b.concat(DIRS.r);
+function pinFrom(c,sq){
+  const pc=c.get(sq);if(!pc||!DIRS[pc.type])return false;
+  for(const [df,dr] of DIRS[pc.type]){
+    let f=sq.charCodeAt(0)-97+df,r=+sq[1]+dr,first=null;
+    while(f>=0&&f<8&&r>=1&&r<=8){
+      const x=c.get(String.fromCharCode(97+f)+r);
+      if(x){
+        if(x.color===pc.color)break;
+        if(!first)first=x;
+        else{
+          const pin=first.type!=='p'&&first.type!=='k'&&(x.type==='k'||VAL[x.type]>VAL[first.type]);
+          const skewer=(first.type==='k'||first.type==='q')&&x.type!=='p'&&x.type!=='k'&&VAL[first.type]>VAL[x.type];
+          if(pin||skewer)return true;
+          break;
+        }
+      }
+      f+=df;r+=dr;
+    }
+  }
+  return false;
+}
+// Facts about a move, without the engine: used to sort mistakes into types.
+function moveFacts(fen,uci){
+  const c=new Chess(fen),rm=uci&&uci!=='(none)'?c.move(toMove(uci)):null;
+  if(!rm)return{};
+  const after=c.fen(),check=c.in_check();
+  const f={check,mate:c.in_checkmate(),captured:rm.captured};
+  f.free=!!rm.captured&&!c.moves({verbose:true}).some(m=>m.to===rm.to);
+  f.winTrade=!!rm.captured&&VAL[rm.captured]>VAL[rm.piece];
+  let hits=0;
+  try{
+    const fl=new Chess(flipTurn(after));
+    hits=fl.moves({square:rm.to,verbose:true}).filter(m=>m.captured&&m.captured!=='k').filter(m=>{
+      if(VAL[m.captured]>VAL[rm.piece])return true;
+      const t=new Chess(flipTurn(after));t.move(m);
+      return !t.moves({verbose:true}).some(x=>x.to===m.to);
+    }).length;
+  }catch(e){}
+  f.fork=hits>=2||(check&&hits>=1);
+  f.pin=pinFrom(c,rm.to);
+  const before=hanging(flipTurn(fen)),now=hanging(after);
+  f.defend=(before.has(rm.from)&&!now.has(rm.to))||[...before].some(q=>q!==rm.from&&!now.has(q));
+  return f;
+}
+const THEMES={
+  hanging:{name:'Leaving pieces unprotected',short:'Your piece was left where it could be taken.',
+    tip:'Before every move, check two things: is the piece I’m moving safe on its new square? And did moving it leave another piece unprotected?',angles:['hangingPiece','defensiveMove']},
+  free:{name:'Missing free pieces',short:'Your opponent left something you could take.',
+    tip:'Every time your opponent moves, ask: did that leave anything unprotected? Before you play your own idea, look for pieces you can take for free.',angles:['hangingPiece']},
+  fork:{name:'Forks',short:'One piece attacking two at once.',
+    tip:'Knights are fork machines. Look for squares where one of your pieces would attack two of theirs at once, and watch for the squares where theirs could do it to you.',angles:['fork']},
+  missMate:{name:'Missing checkmate',short:'You had a checkmate and didn’t see it.',
+    tip:'Always look at every check you can give first. Checks are the moves most likely to win right away.',angles:['mateIn1','mateIn2']},
+  allowMate:{name:'Walking into checkmate',short:'Your move let them checkmate you.',
+    tip:'Before you move, look at your king: which checks could your opponent give next? Keep an escape square for your king.',angles:['mateIn1','defensiveMove']},
+  pin:{name:'Pins and skewers',short:'A piece stuck in front of a more valuable one.',
+    tip:'Watch the lines through your king and queen. If a bishop, rook or queen could line up on them, step out of the line before it happens.',angles:['pin','skewer']},
+  check:{name:'Ignoring checks',short:'Your move let them give a strong check.',
+    tip:'After you choose a move, look at every check your opponent could give next. A surprise check can win a piece or the game.',angles:['exposedKing','defensiveMove']},
+  other:{name:'Planning slips',short:'Not a tactic, just a weaker plan.',
+    tip:'In the opening, bring out your knights and bishops, castle early, and don’t move the same piece twice without a reason.',angles:['advantage']}
+};
+function themeOf(pz){
+  if(pz.theme&&pz.tv===2)return pz.theme;
+  let t='other';
+  try{
+    const R=moveFacts(afterMove(pz.fen,pz.playedUci),pz.reply),B=moveFacts(pz.fen,pz.best);
+    if(pz.replyMate)t='allowMate';
+    else if(pz.mate)t='missMate';
+    else if(R.fork||B.fork)t='fork';
+    else if(R.pin||B.pin)t='pin';
+    else if(R.free||R.winTrade)t='hanging';
+    else if(B.free||B.winTrade)t='free';
+    else if(B.defend)t='hanging';
+    else if(R.check)t='check';
+  }catch(e){}
+  pz.tv=2;
+  return pz.theme=t;
+}
+
+function practiceView(p){
+  P=null;
+  const counts={};
+  for(const z of p.puzzles){const t=themeOf(z);counts[t]=(counts[t]||0)+1}
+  save();
+  const list=Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+  const max=Math.max(1,...Object.values(counts));
+  const pr=p.practice||{};
+  app.innerHTML=`<nav><button id="back">← ${esc(p.name)}</button></nav>
+  <h1>Practice my mistakes</h1>
+  ${list.length?`<p class="ctx">Your ${p.puzzles.length} mistakes from ${p.seen.length} games, sorted by type. Practice a type to get puzzles like the ones you missed: some from your own games, some new ones from lichess.org.</p>
+  <div class="themes">${list.map((t,i)=>{const T=THEMES[t],last=pr[t];return`<div class="theme${i===0?' top':''}">
+    ${i===0?'<p class="tag">Your most common mistake</p>':''}
+    <div class="trow"><b>${T.name}</b><span>${counts[t]}</span></div>
+    <div class="tbar"><i style="width:${Math.round(counts[t]/max*100)}%"></i></div>
+    <p class="tshort">${T.short}${last?` Last practice: ${last.right} of ${last.total} right.`:''}</p>
+    <button class="${i===0?'primary':''} wide" data-t="${t}">Practice ${T.name.toLowerCase()}</button></div>`}).join('')}</div>`
+  :`<p class="empty">No mistakes found yet. Go back and tap “Check my latest games” first.</p>`}`;
+  $('#back').onclick=()=>playerView(p.user);
+  app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>startDrill(p,b.dataset.t));
+}
+
+// Converts a lichess puzzle into a practice item.
+function fromLichess(x,theme){
+  try{
+    const c=new Chess();
+    for(const san of x.game.pgn.split(/\s+/))if(san&&!c.move(san))return null;
+    const h=c.history({verbose:true}),last=h[h.length-1],sol=x.puzzle.solution;
+    if(!new Chess(c.fen()).move(toMove(sol[0])))return null;
+    return{id:'li-'+x.puzzle.id,fen:c.fen(),sol,src:'lichess',me:c.turn(),prev:last?[last.from,last.to]:null,theme,
+      url:'https://lichess.org/training/'+x.puzzle.id,rating:x.puzzle.rating};
+  }catch(e){return null}
+}
+async function lichessPuzzles(angle){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),10000);
+  try{
+    const r=await fetch(`https://lichess.org/api/puzzle/batch/${angle}?nb=15&difficulty=easiest`,{signal:ctl.signal,headers:{Accept:'application/json'}});
+    if(!r.ok)return[];
+    return (await r.json()).puzzles||[];
+  }catch(e){return[]}finally{clearTimeout(tm)}
+}
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+
+let D=null;
+async function startDrill(p,theme){
+  P=null;D=null;
+  const T=THEMES[theme];
+  app.innerHTML=`<nav><button id="back">← Practice</button></nav><h1>${T.name}</h1><p>Getting puzzles ready…</p>`;
+  $('#back').onclick=()=>practiceView(p);
+  const own=shuffle(p.puzzles.filter(z=>themeOf(z)===theme)).sort((a,b)=>(a.state==='solved')-(b.state==='solved')).slice(0,3)
+    .map(z=>({id:z.id,fen:z.fen,sol:[z.best],src:'game',me:z.me,prev:z.prev,theme,pz:z,url:z.url}));
+  p.liSeen=p.liSeen||[];
+  let fresh=[];
+  for(const a of T.angles){
+    const got=(await lichessPuzzles(a)).map(x=>fromLichess(x,theme)).filter(x=>x&&!p.liSeen.includes(x.id));
+    fresh=fresh.concat(got);
+    if(fresh.length>=8)break;
+  }
+  if(!$('#back')||$('h1')?.textContent!==T.name)return;   // left the screen
+  const items=shuffle(own.concat(shuffle(fresh).slice(0,8-own.length)));
+  if(!items.length){app.querySelector('p').textContent='Couldn’t get puzzles right now. Check the internet and try again.';return}
+  D={p,theme,items,i:0,right:0};
+  drillItem();
+}
+
+function drillItem(){
+  const it=D.items[D.i],T=THEMES[D.theme];
+  const moves=Math.ceil(it.sol.length/2);
+  D.cur={c:new Chess(it.fen),step:0,sel:null,wrong:0,hint:false,done:false,shown:false,busy:false,marks:it.prev?{[it.prev[0]]:'last',[it.prev[1]]:'last'}:{},arrows:[]};
+  app.innerHTML=`<nav><button id="back">← Practice</button><span class="count">${D.i+1} of ${D.items.length}</span></nav>
+  <p class="ctx">${esc(T.name)} · ${it.src==='game'?`from your game vs ${esc(it.pz.opp)}`:'new puzzle'}</p>
+  <h2><span class="turn ${it.me}"></span>You’re ${it.me==='w'?'White':'Black'}. ${moves>1?`Find the best ${moves} moves.`:'Find the best move.'}</h2>
+  ${BOARD}
+  <p id="say">${moves>1?'After each of your moves, the other side answers automatically.':'Tap a piece, then tap where it should go.'}</p>
+  <div id="why"></div>
+  <div class="btns" id="btns"><button id="hint">Hint</button><button id="show">Show answer</button></div>`;
+  $('#back').onclick=()=>practiceView(D.p);
+  $('#board').onclick=e=>{const b=e.target.closest('.sq');if(b)drillTap(b.dataset.sq)};
+  $('#hint').onclick=drillHint;
+  $('#show').onclick=drillShow;
+  drillDraw();
+}
+function drillDraw(){const u=D.cur;renderBoard(u.c,D.items[D.i].me==='b',u.marks,u.sel,null,u.sel?[]:u.arrows)}
+
+function drillTap(sq){
+  const u=D&&D.cur;
+  if(!u||u.done||u.busy)return;
+  if(u.sel&&u.c.moves({square:u.sel,verbose:true}).some(m=>m.to===sq))return drillMove(u.sel,sq);
+  const pc=u.c.get(sq);
+  u.sel=pc&&pc.color===u.c.turn()&&u.sel!==sq?sq:null;
+  drillDraw();
+}
+async function drillMove(from,to){
+  const u=D.cur,it=D.items[D.i],want=it.sol[u.step];
+  const before=u.c.fen(),m=u.c.move({from,to,promotion:'q'}),uci=from+to+(m.promotion||'');
+  u.sel=null;u.marks={[from]:'last',[to]:'last'};u.arrows=[];drillDraw();
+  let ok=uci.slice(0,4)===want.slice(0,4)||u.c.in_checkmate();
+  if(!ok&&it.src==='game'){
+    // In your own games, any move about as good as the best one counts.
+    u.busy=true;say('Checking your move…');
+    const pz=it.pz,r=await evalFen(before,DEPTH,uci);
+    u.busy=false;if(D.cur!==u)return;
+    ok=pz.mate?(r.mate>0&&r.mate<=pz.mate):r.score>=pz.bestScore-60;
+    if(ok)u.step=it.sol.length-1;
+  }
+  if(!ok){
+    u.wrong++;u.marks={[from]:'no',[to]:'no'};drillDraw();
+    say(u.wrong>=2?'Not that one. Try the Hint button!':'Not quite. Try again!','bad');
+    u.busy=true;
+    setTimeout(()=>{if(D.cur!==u)return;u.c.undo();u.busy=false;u.marks={};drillDraw()},900);
+    return;
+  }
+  u.step++;
+  if(u.step>=it.sol.length||u.c.in_checkmate())return drillDone(true);
+  // the other side answers
+  say('Good! Now they answer…','good');
+  u.busy=true;
+  setTimeout(()=>{
+    if(D.cur!==u)return;
+    const r=u.c.move(toMove(it.sol[u.step]));u.step++;
+    u.marks={[r.from]:'last',[r.to]:'last'};u.arrows=[{from:r.from,to:r.to,color:'blue'}];u.busy=false;drillDraw();
+    say(`They played ${r.san}. Find your next move.`);
+    if(u.step>=it.sol.length)drillDone(true);
+  },700);
+}
+function drillHint(){
+  const u=D.cur;if(u.done||u.busy)return;
+  const it=D.items[D.i],from=it.sol[u.step].slice(0,2),pc=u.c.get(from);
+  u.hint=true;u.sel=null;u.marks={[from]:'hint'};drillDraw();
+  say(`Hint: look at your ${NAMES[pc.type]} on ${from}.`);
+}
+function drillShow(){
+  const u=D.cur;if(u.done||u.busy)return;
+  const it=D.items[D.i];u.shown=true;u.busy=true;
+  const play=()=>{
+    if(D.cur!==u)return;
+    if(u.step>=it.sol.length){u.busy=false;return drillDone(false)}
+    const r=u.c.move(toMove(it.sol[u.step]));u.step++;
+    const mine=r.color===it.me;
+    u.marks={[r.from]:'hint',[r.to]:'hint'};u.arrows=[{from:r.from,to:r.to,color:mine?'green':'blue'}];drillDraw();
+    say(`${mine?'Your move':'They answer'}: ${r.san}`);
+    setTimeout(play,1200);
+  };
+  play();
+}
+function drillDone(solved){
+  const u=D.cur,it=D.items[D.i],T=THEMES[D.theme];
+  u.done=true;
+  const clean=solved&&!u.shown&&!u.wrong&&!u.hint;
+  if(clean)D.right++;
+  if(it.src==='lichess'){D.p.liSeen.push(it.id);D.p.liSeen=D.p.liSeen.slice(-400)}
+  if(it.src==='game'){it.pz.last=Date.now();if(clean)it.pz.state='solved';else if(u.shown)it.pz.state='missed'}
+  save();
+  if(solved)say(clean?'Yes! Solved on the first try!':'Solved!','good');
+  const first=new Chess(it.fen).move(toMove(it.sol[0]));
+  $('#why').innerHTML=`<div class="why"><p><b>The key move was ${esc(first?first.san:'')}.</b> <span id="dwhy"></span></p>
+    <p class="tipline">${esc(T.tip)}</p>
+    <p><a href="${esc(it.url)}" target="_blank" rel="noopener">${it.src==='game'?'See your game on chess.com':'Puzzle from lichess.org'}</a></p></div>`;
+  whyMove(it.fen,it.sol[0],0,true).then(w=>{if(D&&D.cur===u&&$('#dwhy'))$('#dwhy').textContent=w});
+  const last=D.i>=D.items.length-1;
+  $('#btns').innerHTML=`<button class="primary" id="dnext">${last?'See my score':'Next puzzle'}</button>`;
+  $('#dnext').onclick=()=>{if(last)drillEnd();else{D.i++;drillItem()}};
+}
+function drillEnd(){
+  const T=THEMES[D.theme],p=D.p;
+  p.practice=p.practice||{};
+  const prev=p.practice[D.theme];
+  p.practice[D.theme]={right:D.right,total:D.items.length,t:Date.now()};save();
+  const pct=D.right/D.items.length;
+  app.innerHTML=`<nav><button id="back">← Practice</button></nav>
+  <div class="cheer"><h1>${pct>=.75?'Great work!':pct>=.5?'Nice job!':'Keep practicing!'}</h1>
+  <div class="big"><div><b>${D.right}</b><span>first try</span></div><div><b>${D.items.length}</b><span>puzzles</span></div><div><b>${prev?prev.right+'/'+prev.total:'–'}</b><span>last time</span></div></div>
+  <p><b>${esc(T.name)}:</b> ${esc(T.tip)}</p>
+  <div class="btns"><button class="primary" id="again">Practice again</button><button id="other">Other mistakes</button></div></div>`;
+  $('#back').onclick=$('#other').onclick=()=>practiceView(p);
+  $('#again').onclick=()=>startDrill(p,D.theme);
 }
 
 /* ---------- game review ---------- */
